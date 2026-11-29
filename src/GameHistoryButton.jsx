@@ -23,8 +23,9 @@ export default function GameHistoryButton({ dashboard, memberId = "", children }
     return () => { document.body.style.overflow = overflow; document.removeEventListener("keydown", keydown); previous?.focus?.({ preventScroll: true }); };
   }, [open]);
   if (!dashboard) return children;
-  const members = new Map((dashboard.members || []).map((m) => [m.id, m.nickname || m.display_name]));
-  const matches = gameHistory(dashboard, selected);
+  // The queue clock ticks each second; only the open history needs aggregation.
+  const members = open ? new Map((dashboard.members || []).map((m) => [m.id, m.nickname || m.display_name])) : new Map();
+  const matches = open ? gameHistory(dashboard, selected) : [];
   return <>
     <button className="game-history-name" type="button" title="ดูประวัติการเล่น" onClick={() => { setSelected(memberId); setOpen(true); }}>{children}</button>
     {open ? createPortal(<div className="badminton-modal-backdrop" onClick={() => setOpen(false)}>
