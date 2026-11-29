@@ -43,6 +43,17 @@ function render(overrides = {}, props = {}) {
   return { row, element, buttons, action: buttons.at(-1), html: renderToStaticMarkup(element) };
 }
 
+test("completed games remain in the existing duration line after departure and payment", () => {
+  for (const paid of [false, true]) {
+    const { html, element } = render({ completedGames: 8, leftAt: "23:30", paid });
+    const duration = nodes(element, (node) => node.props?.className === "badminton-pay-duration");
+    assert.equal(duration.length, 1);
+    assert.match(text(duration[0]), /8 รอบ/);
+    assert.match(html, /8 รอบ/);
+  }
+  assert.match(render({ completedGames: 0 }).html, /0 รอบ/);
+});
+
 test("finalized unpaid bill presents an action to receive money, not a completed payment", () => {
   const { element, action, html } = render();
   assert.equal(text(action).trim(), "รับเงิน");

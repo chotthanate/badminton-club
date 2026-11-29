@@ -1746,7 +1746,7 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
                 <button aria-label={`แก้ไขชื่อ ${participantName}`} className="badminton-member-edit-button" onClick={() => openMemberEditor(member)} type="button"><Pencil size={13} /></button>
                 {submittedByLineName ? <small className="badminton-signup-attribution" title={`ลงชื่อให้โดย LINE: ${submittedByLineName}`}>ลงชื่อให้โดย LINE: {submittedByLineName}</small> : null}
               </div>
-              <div className={`badminton-player-cost-status ${leftAt ? "has-departure-status" : ""}`}>{leftAt ? <span className="participant-left-status">กลับแล้ว · {leftAt}<button onClick={() => { if (window.confirm(`ให้ ${participantName} กลับมาอยู่ในรายการรอเล่นต่อใช่ไหม?`)) updateDeparture(""); }} type="button">ยังไม่กลับ</button></span> : null}<div className={`badminton-player-billing-meta ${settlementRow?.locked ? "is-locked" : ""}`}>{event.billingModel === "per_round" ? <span className="badminton-round-count">{settlementRow?.roundsPlayed || 0} รอบ</span> : <select aria-label={`เปอร์เซ็นต์คิดเงิน ${participantName}`} onChange={(changeEvent) => updateBillingPercentage(changeEvent.target.value, changeEvent.currentTarget)} value={billingPercentage}>{BILLING_PERCENT_OPTIONS.map((percentage) => <option key={percentage} value={percentage}>{percentage}%</option>)}</select>}<small>{event.billingModel === "per_round" ? "คิดตามเกมที่จบ" : formatPlayedDuration(playedMinutes)}</small><strong>{settlementRow?.paid && !settlementRow?.paymentExempt ? `จ่ายแล้ว ${baht(due)}` : settlementRow?.billingFinalized ? `สรุปแล้ว ${baht(due)}` : `ยังไม่สรุป · ≈ ${baht(due)}`} บาท</strong></div></div>
+              <div className={`badminton-player-cost-status ${leftAt ? "has-departure-status" : ""}`}>{leftAt ? <span className="participant-left-status">กลับแล้ว · {leftAt}<button onClick={() => { if (window.confirm(`ให้ ${participantName} กลับมาอยู่ในรายการรอเล่นต่อใช่ไหม?`)) updateDeparture(""); }} type="button">ยังไม่กลับ</button></span> : null}<div className={`badminton-player-billing-meta ${settlementRow?.locked ? "is-locked" : ""}`}>{event.billingModel === "per_round" ? <span className="badminton-round-count">{settlementRow?.roundsPlayed || 0} รอบ</span> : <select aria-label={`เปอร์เซ็นต์คิดเงิน ${participantName}`} onChange={(changeEvent) => updateBillingPercentage(changeEvent.target.value, changeEvent.currentTarget)} value={billingPercentage}>{BILLING_PERCENT_OPTIONS.map((percentage) => <option key={percentage} value={percentage}>{percentage}%</option>)}</select>}<small>{event.billingModel === "per_round" ? `เล่นแล้ว ${row?.completedGames || 0} รอบ` : `${formatPlayedDuration(playedMinutes)} · ${row?.completedGames || 0} รอบ`}</small><strong>{settlementRow?.paid && !settlementRow?.paymentExempt ? `จ่ายแล้ว ${baht(due)}` : settlementRow?.billingFinalized ? `สรุปแล้ว ${baht(due)}` : `ยังไม่สรุป · ≈ ${baht(due)}`} บาท</strong></div></div>
               <div className="badminton-player-controls">
                 <label><span>มา</span><select aria-label={`เวลามา ${participantName}`} value={plannedArrival} onChange={(changeEvent) => updateArrival(changeEvent.target.value)}>{arrivalOptions.map((time) => <option key={time} value={time}>{participantTimeLabel(time, event.startTime, event.endTime)}</option>)}</select></label>
                 <label><span>กลับ</span><select aria-label={`เวลากลับ ${participantName}`} value={leftAt} onChange={(changeEvent) => updateDeparture(changeEvent.target.value)}><option value="">อยู่จนจบรอบ</option>{departureOptions.map((time) => <option key={time} value={time}>{time}</option>)}</select></label>
@@ -2402,6 +2402,7 @@ function mapDashboardToEvent(dashboard) {
     (dashboard.queueMatches || []).filter((match) => !snapshottedMatchIds.has(match.id)),
     dashboard.queueMatchPlayers || [],
   );
+  const completedGamesByMember = completedRoundsByMember(dashboard.queueMatches || [], dashboard.queueMatchPlayers || []);
   const billableSignups = dashboard.signups.filter((row) => row.status === "coming");
   const attendance = billableSignups.map((signup, signupIndex) => {
     const row = attendanceByMember.get(signup.member_id);
@@ -2427,6 +2428,7 @@ function mapDashboardToEvent(dashboard) {
       weight: billingPercentage / 100,
       hours: weightedHours,
       playedMinutes,
+      completedGames: completedGamesByMember.get(signup.member_id) || 0,
       roundsPlayed: snapshot.roundUnits + (roundsByMember.get(signup.member_id) || 0),
       snapshotRoundUnits: snapshot.roundUnits,
       snapshotSharedAmount: snapshot.sharedAmount,

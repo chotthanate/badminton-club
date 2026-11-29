@@ -1,5 +1,10 @@
 # Release handoff — 24 October 2026
 
+## Completed-game display — 29 November 2026
+
+- Players and Payments show completed games for the selected event in their existing time/metadata line, with no new card row or padding. `completedGames` counts completed match/player history independently of billing snapshot round units, and survives departure, finalized bills and payment. No billing formula, database or queue mutation changed.
+- Verified 423 unit tests and production build. Read-only preflight: real open event `0381d014-79a6-42ef-a7df-05b84690ac7a` had 54 signups/attendance, 78 matches (62 completed, 16 cancelled), and 21 payments; test event `48446227-ad70-412a-9cbc-85a49410ecb6` had 40 signups/attendance, 24 matches (3 playing, 4 approved) and 1 payment.
+
 - Implemented reliable queued saves, complete queue/finance snapshots, revision-checked queue edits, persistent editor drafts, manual four-person picker, compact/bulk-approved queues, participant filters, permanent member profile edits, and persistent slip-review statuses.
 - Automatic matching anchors the oldest eligible waiting player, prefers a maximum one-level span, then fills only from the closest higher levels when necessary (FIFO within the same priority). `Rookie-` remains the stored value and is displayed as `หน้าบ้าน`.
 - Supabase project: `biwnmiedcfmfwuciybus`. Migration `20261023215740_reliable_queue_and_member_profiles` was applied transactionally through its authenticated dashboard and recorded in migration history. Do not reapply it. The previous `remove_upcoming_queue_limit` migration is recorded remotely as `20261003133834`, although its local filename starts `20261003203503`; its uncapped batch function was verified.

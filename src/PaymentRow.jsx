@@ -11,7 +11,7 @@ export default function PaymentRow({ row, extraLabel, perRoundAwaitingClose, onT
     <article className={`badminton-pay-row ${row.billingFinalized ? "is-billed" : ""} ${row.paid ? "is-paid" : ""}`}>
       <div className="badminton-pay-person">
         <strong>{row.signupOrder ? `${row.signupOrder}. ` : ""}{row.name}</strong>
-        <span className="badminton-pay-duration">{formatPlayedDuration(row.playedMinutes)}</span>
+        <span className="badminton-pay-duration" title="จำนวนเกมที่จบแล้วในรอบนี้">{formatPlayedDuration(row.playedMinutes)} · {row.completedGames || 0} รอบ</span>
         {extraLabel ? <details className="badminton-pay-extras">
           <summary>{extraLabel}</summary>
           <div>{(row.extraCharges || []).map((charge) => <span key={charge.id || `${charge.name}-${charge.unitPrice}`}>
