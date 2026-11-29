@@ -180,7 +180,7 @@ export async function loadDashboard(clubId, eventId = null) {
 
   let membersPromise = client()
     .from("club_members")
-    .select("id, display_name, nickname, aliases, role, active, line_user_id, payment_exempt, skill_level, playable_skill_levels, allow_lower_level, allow_higher_level, created_at")
+    .select("id, display_name, nickname, aliases, role, active, line_user_id, payment_exempt, skill_level, playable_skill_levels, allow_lower_level, allow_higher_level, avoided_member_ids, created_at")
     .eq("club_id", clubId)
     .order("created_at");
   if (!event) membersPromise = membersPromise.eq("active", true);
