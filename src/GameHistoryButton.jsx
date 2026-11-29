@@ -36,7 +36,7 @@ export default function GameHistoryButton({ dashboard, memberId = "", children }
         <div className="game-history-list">{matches.map((match) => <article key={match.id}>
           <strong>{(dashboard.courts || []).find((c) => c.id === match.court_id)?.court_name || "คอร์ทเดิม"} · เกม {match.sequence}</strong>
           <small>{match.ended_at ? new Date(match.ended_at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : ""}</small>
-          {["A", "B"].map((team) => <p key={team}>ทีม {team}: {match.players.filter((p) => p.team === team).map((p, i) => <React.Fragment key={p.member_id}>{i ? " / " : ""}<button className="game-history-name" type="button" onClick={() => setSelected(p.member_id)}>{p.member_id === selected ? <b>{members.get(p.member_id) || "ผู้เล่นเดิม"}</b> : members.get(p.member_id) || "ผู้เล่นเดิม"}</button></React.Fragment>)}</p>)}
+          {["A", "B"].map((team) => <p key={team}>ทีม {team}: {match.players.filter((p) => p.team === team).map((p, i) => <React.Fragment key={p.member_id}>{i ? " / " : ""}<button className="game-history-name" type="button" onClick={() => setSelected((current) => current === p.member_id ? "" : p.member_id)}>{p.member_id === selected ? <b>{members.get(p.member_id) || "ผู้เล่นเดิม"}</b> : members.get(p.member_id) || "ผู้เล่นเดิม"}</button></React.Fragment>)}</p>)}
         </article>)}{!matches.length ? <p>ยังไม่มีเกมที่จบแล้วในรอบนี้</p> : null}</div>
       </section>
     </div>, document.body) : null}
