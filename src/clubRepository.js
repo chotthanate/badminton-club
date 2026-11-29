@@ -678,6 +678,7 @@ export async function updateClubMember(memberId, {
   playableSkillLevels,
   allowLowerLevel,
   allowHigherLevel,
+  avoidedMemberIds,
 }) {
   skillLevel = normalizeSkillLevel(skillLevel);
   const profilePatch = {};
@@ -695,9 +696,10 @@ export async function updateClubMember(memberId, {
     profilePatch.allow_lower_level = legacyPreferences.allowLowerLevel;
     profilePatch.allow_higher_level = legacyPreferences.allowHigherLevel;
   }
-  const { data, error } = await client().rpc("operator_update_member_profile", {
+  const { data, error } = await client().rpc(avoidedMemberIds === undefined ? "operator_update_member_profile" : "operator_update_member_with_preferences", {
     target_member_id: memberId,
     profile_patch: profilePatch,
+    ...(avoidedMemberIds === undefined ? {} : { avoided_ids: avoidedMemberIds }),
   });
   throwIfError(error);
   return data;
@@ -1436,4 +1438,10 @@ export async function recordAudit({ clubId, eventId = null, userId, action, deta
 function normalizeStoredMemberName(value) {
   return String(value || "").toLocaleLowerCase("th")
     .replace(/[\s._\-®©™]+/g, "");
+}
+
+export async function publishEventBills(eventId) {
+  const { data, error } = await client().rpc("publish_event_bills", { target_event_id: eventId });
+  throwIfError(error);
+  return data;
 }

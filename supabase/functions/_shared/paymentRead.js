@@ -28,7 +28,7 @@ export async function loadPaymentBalances(admin, clubId, report = () => {}) {
     .order("created_at").order("id"));
   const duePayments = await readPaymentBatches(clubMembers.map((member) => member.id), (ids) => readPaymentPages(() => admin.from("payments")
     .select("id, member_id, event_id, amount, extras_amount, payment_status, paid_at, events!inner(event_date, venue)")
-    .eq("club_id", clubId).in("member_id", ids).not("admin_confirmed_at", "is", null)
+    .eq("club_id", clubId).eq("member_visible", true).in("member_id", ids).not("admin_confirmed_at", "is", null)
     .in("payment_status", ["awaiting", "review"]).is("paid_at", null).order("created_at").order("id")));
   // A multi-payment slip may match more than one batch. Deduplicate before choosing the newest.
   const slipRows = await readPaymentBatches(duePayments.map((payment) => payment.id), (ids) => readPaymentPages(() => admin.from("payment_slips")

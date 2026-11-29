@@ -1,8 +1,9 @@
 import React from "react";
+import GameHistoryButton from "./GameHistoryButton.jsx";
 import { Check, Pencil, Timer, WalletCards } from "lucide-react";
 import { baht, formatPlayedDuration } from "./badmintonLogic.js";
 
-export default function PaymentRow({ row, extraLabel, perRoundAwaitingClose, onTogglePayment, onEditBill }) {
+export default function PaymentRow({ dashboard, row, extraLabel, perRoundAwaitingClose, onTogglePayment, onEditBill }) {
   const awaitingClose = perRoundAwaitingClose && !row.billingFinalized;
   const actionLabel = row.paid ? "จ่ายแล้ว" : row.billingFinalized ? "รับเงิน" : awaitingClose ? "รอจบรอบ" : "สรุปยอด";
   const ActionIcon = row.paid ? Check : awaitingClose ? Timer : WalletCards;
@@ -10,7 +11,7 @@ export default function PaymentRow({ row, extraLabel, perRoundAwaitingClose, onT
   return (
     <article className={`badminton-pay-row ${row.billingFinalized ? "is-billed" : ""} ${row.paid ? "is-paid" : ""}`}>
       <div className="badminton-pay-person">
-        <strong>{row.signupOrder ? `${row.signupOrder}. ` : ""}{row.name}</strong>
+        <strong>{row.signupOrder ? `${row.signupOrder}. ` : ""}<GameHistoryButton dashboard={dashboard} memberId={row.memberId}>{row.name}</GameHistoryButton></strong>
         <span className="badminton-pay-duration" title="จำนวนเกมที่จบแล้วในรอบนี้">{formatPlayedDuration(row.playedMinutes)} · {row.completedGames || 0} รอบ</span>
         {extraLabel ? <details className="badminton-pay-extras">
           <summary>{extraLabel}</summary>
@@ -19,7 +20,7 @@ export default function PaymentRow({ row, extraLabel, perRoundAwaitingClose, onT
           </span>)}</div>
         </details> : null}
         <small>{row.billingFinalized
-          ? `${row.paid ? "ชำระแล้ว" : "สรุปยอดแล้ว · รอชำระ"}${row.overpaymentAmount > 0 ? ` · โอนเกิน ${baht(row.overpaymentAmount)} บาท` : ""}`
+          ? `${row.paid ? "ชำระแล้ว" : row.memberVisible === false ? "สรุปยอดแล้ว · ยังไม่ส่งยอด" : "สรุปยอดแล้ว · รอชำระ"}${row.overpaymentAmount > 0 ? ` · โอนเกิน ${baht(row.overpaymentAmount)} บาท` : ""}`
           : awaitingClose ? "รอจบรอบก่อนสรุปยอด" : "ยังไม่ได้สรุปยอด"}</small>
       </div>
       <strong className={`badminton-pay-amount ${row.billingFinalized ? "" : "is-unfinalized"}`}>

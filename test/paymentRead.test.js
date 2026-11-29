@@ -36,7 +36,7 @@ test("large payment history retains all balances, deduplicates cross-batch slips
   const club_members = Array.from({ length: 2000 }, (_, i) => ({ id: `m${i}`, club_id: "club", active: true, created_at: "same" }));
   const payments = club_members.flatMap((member) => Array.from({ length: 3 }, (_, i) => ({
     id: `${member.id}-p${i}`, member_id: member.id, event_id: `e${i}`, club_id: "club", created_at: "same", amount: 75,
-    admin_confirmed_at: "confirmed", paid_at: null, payment_status: "awaiting",
+    member_visible: true, admin_confirmed_at: "confirmed", paid_at: null, payment_status: "awaiting",
   })));
   const payment_slips = [{ id: "slip", club_id: "club", created_at: "2026-01-01", payment_ids: payments.map((row) => row.id), status: "pending" }];
   const member_extra_charges = Array.from({ length: 1200 }, (_, i) => ({ id: `extra${i}`, club_id: "club", member_id: "m0", event_id: "e0", created_at: "same" }));
@@ -55,7 +55,7 @@ test("large payment history retains all balances, deduplicates cross-batch slips
 test("extra-detail failure preserves balances while a slip-status failure blocks unsafe selection", async () => {
   const tables = {
     club_members: [{ id: "m", club_id: "c", active: true }],
-    payments: [{ id: "p", club_id: "c", member_id: "m", event_id: "e", payment_status: "review", paid_at: null, admin_confirmed_at: "yes", amount: 100 }],
+    payments: [{ id: "p", club_id: "c", member_id: "m", event_id: "e", payment_status: "review", paid_at: null, member_visible: true, admin_confirmed_at: "yes", amount: 100 }],
     payment_slips: [], member_extra_charges: [],
   };
   const reports = [];
@@ -80,4 +80,10 @@ test("large batches never exceed six simultaneous reads", async () => {
   });
   assert.equal(peak, 6);
   assert.equal(rows.length, 1000);
+});
+
+test("unpublished confirmed bills stay hidden while released bills remain payable", async () => {
+  const base = { club_id: "c", member_id: "m", event_id: "e", payment_status: "awaiting", paid_at: null, admin_confirmed_at: "yes", amount: 95 };
+  const result = await loadPaymentBalances(database({ club_members: [{ id: "m", club_id: "c", active: true }], payments: [{ ...base, id: "hidden", member_visible: false }, { ...base, id: "released", member_visible: true }], payment_slips: [], member_extra_charges: [] }), "c");
+  assert.deepEqual(result.duePayments.map((p) => p.id), ["released"]);
 });

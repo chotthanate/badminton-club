@@ -663,7 +663,7 @@ function buildRosterText(event: any, players: Array<{ name: string; arrivalTime:
 
 async function latestPaymentSummary(admin: any, clubId: string) {
   const { data: latestPayment, error: latestPaymentError } = await admin.from("payments")
-    .select("event_id, billed_at, admin_confirmed_at")
+    .select("event_id, billed_at, admin_confirmed_at").eq("member_visible", true)
     .eq("club_id", clubId)
     .not("admin_confirmed_at", "is", null)
     .order("admin_confirmed_at", { ascending: false })
@@ -676,7 +676,7 @@ async function latestPaymentSummary(admin: any, clubId: string) {
   const [eventResult, courtsResult, paymentsResult, signupsResult, extrasResult] = await Promise.all([
     admin.from("events").select("id, event_date, venue").eq("id", eventId).eq("club_id", clubId).maybeSingle(),
     admin.from("event_courts").select("court_name, starts_at, ends_at, position").eq("event_id", eventId),
-    admin.from("payments").select("member_id, amount, billed_at, admin_confirmed_at").eq("event_id", eventId).not("admin_confirmed_at", "is", null).in("payment_status", ["awaiting", "review", "paid"]),
+    admin.from("payments").select("member_id, amount, billed_at, admin_confirmed_at").eq("member_visible", true).eq("event_id", eventId).not("admin_confirmed_at", "is", null).in("payment_status", ["awaiting", "review", "paid"]),
     admin.from("signups").select("member_id, created_at").eq("event_id", eventId).order("created_at"),
     admin.from("member_extra_charges").select("member_id, item_name, unit_price, quantity, created_at").eq("event_id", eventId).order("created_at"),
   ]);
@@ -858,7 +858,7 @@ async function handlePaymentLiffRequest(payload: any) {
       return json({ error: "กรุณาเลือกผู้เล่นและรอบที่ต้องการชำระ" }, 400);
     }
     const { data: payments, error: paymentError } = await admin.from("payments")
-      .select("id, event_id, member_id, amount, paid_at, billed_at, admin_confirmed_at, payment_status, events!inner(event_date)")
+      .select("id, event_id, member_id, amount, paid_at, billed_at, admin_confirmed_at, member_visible, payment_status, events!inner(event_date)")
       .eq("club_id", clubId)
       .in("id", paymentIds);
     if (paymentError) throw paymentError;
@@ -916,7 +916,7 @@ async function handlePaymentLiffRequest(payload: any) {
           : "รายการโอนนี้อยู่ระหว่างรอแอดมินตรวจสอบ",
       });
     }
-    if ((payments || []).some((payment) => payment.paid_at || !payment.admin_confirmed_at || !["awaiting", "review"].includes(payment.payment_status))) {
+    if ((payments || []).some((payment) => payment.paid_at || !payment.member_visible || !payment.admin_confirmed_at || !["awaiting", "review"].includes(payment.payment_status))) {
       return json({ error: "ยอดที่เลือกมีการเปลี่ยนแปลง กรุณากดอัปเดตสถานะก่อนแจ้งโอน" }, 409);
     }
 

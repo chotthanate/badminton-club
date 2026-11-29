@@ -98,6 +98,7 @@ import {
   moveUpcomingQueue,
   upsertShuttlecockCheckpoint,
 } from "./clubRepository.js";
+import { publishEventBills } from "./clubRepository.js";
 import { buildSlipRoundBreakdown } from "./paymentSlip.js";
 import {
   baht,
@@ -143,6 +144,8 @@ import { isSupabaseConfigured, supabase } from "./supabase.js";
 import NetworkStatus, { useOnlineStatus } from "./NetworkStatus.jsx";
 import { buildOutstandingLineMessage, filterAndSortOutstanding, outstandingAgeInDays } from "./outstandingPayments.js";
 import AdminSettingsPanel from "./AdminSettingsPanel.jsx";
+import MemberAvoidancePicker from "./MemberAvoidancePicker.jsx";
+import GameHistoryButton from "./GameHistoryButton.jsx";
 import PaymentRow from "./PaymentRow.jsx";
 import { adminNavigationTabs } from "./adminNavigation.js";
 import { roundDetailsPatch } from "./roundControls.js";
@@ -746,7 +749,7 @@ function AdminDashboard({ session }) {
             ) : null}
 
             {!isStaff && activeTab === "costs" ? <PricingPanel event={appEvent} mutate={mutate} session={session} settlement={settlement} /> : null}
-            {!isStaff && activeTab === "payments" ? <SettlementPanel context={context} event={appEvent} mutate={mutate} previousOutstanding={previousOutstanding} session={session} settlement={settlement} /> : null}
+            {!isStaff && activeTab === "payments" ? <SettlementPanel dashboard={dashboard} context={context} event={appEvent} mutate={mutate} previousOutstanding={previousOutstanding} session={session} settlement={settlement} /> : null}
           </>
         )}
         </div>
@@ -1422,6 +1425,7 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
       nickname: member.nickname || member.display_name || "",
       displayName: member.display_name || member.nickname || "",
       paymentExempt: Boolean(member.payment_exempt),
+      avoidedMemberIds: member.avoided_member_ids || [],
       skillLevel: member.skill_level || "",
       playableSkillLevels: normalizePlayableSkillLevels(member.skill_level, member.playable_skill_levels, {
         allowLowerLevel: member.allow_lower_level,
@@ -1442,6 +1446,7 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
         nickname,
         displayName,
         paymentExempt: memberEdit.paymentExempt,
+        avoidedMemberIds: memberEdit.avoidedMemberIds,
         skillLevel: memberEdit.skillLevel,
         playableSkillLevels: memberEdit.playableSkillLevels,
       });
@@ -1741,7 +1746,7 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
               <div className="badminton-player-identity">
                 <label className="badminton-check-in-box" title={leftAt ? `${participantName} กลับแล้ว` : `เช็กชื่อ ${participantName}`}><input aria-label={`เช็กชื่อ ${participantName}`} checked={checkedIn} disabled={Boolean(leftAt)} onChange={(changeEvent) => toggleCheckIn(changeEvent.target.checked)} type="checkbox" /><span aria-hidden="true"><Check size={14} /></span></label>
                 <b className="badminton-player-index">{playerIndex + 1}.</b>
-                <div className="badminton-player-name"><strong>{participantName}</strong>{personPending ? <span className="participant-pending" role="status">กำลังบันทึก…</span> : null}{lineName ? <span title={`LINE: ${lineName}`}>LINE: {lineName}</span> : null}</div>
+                <div className="badminton-player-name"><strong><GameHistoryButton dashboard={dashboard} memberId={member.id}>{participantName}</GameHistoryButton></strong>{personPending ? <span className="participant-pending" role="status">กำลังบันทึก…</span> : null}{lineName ? <span title={`LINE: ${lineName}`}>LINE: {lineName}</span> : null}</div>
                 {roundSkillLevel || member.skill_level ? <em className="badminton-skill-badge">{skillLabel(roundSkillLevel || member.skill_level)}</em> : null}
                 <button aria-label={`แก้ไขชื่อ ${participantName}`} className="badminton-member-edit-button" onClick={() => openMemberEditor(member)} type="button"><Pencil size={13} /></button>
                 {submittedByLineName ? <small className="badminton-signup-attribution" title={`ลงชื่อให้โดย LINE: ${submittedByLineName}`}>ลงชื่อให้โดย LINE: {submittedByLineName}</small> : null}
@@ -1767,6 +1772,7 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
             <label>ชื่อ LINE<input maxLength="80" onChange={(changeEvent) => setMemberEdit({ ...memberEdit, displayName: changeEvent.target.value })} required value={memberEdit.displayName} /></label>
             <label>ระดับมือ<select onChange={(changeEvent) => setMemberEdit({ ...memberEdit, skillLevel: changeEvent.target.value, playableSkillLevels: defaultPlayableSkillLevels(changeEvent.target.value) })} required value={memberEdit.skillLevel}><option value="">เลือกระดับมือ</option>{SKILL_LEVELS.map((level) => <option key={level} value={level}>{skillLabel(level)}</option>)}</select></label>
             <SkillCompatibilityPicker onChange={(playableSkillLevels) => setMemberEdit({ ...memberEdit, playableSkillLevels })} skillLevel={memberEdit.skillLevel} value={memberEdit.playableSkillLevels} />
+            <MemberAvoidancePicker members={dashboard.members} memberId={editingMember.id} value={memberEdit.avoidedMemberIds || []} onChange={(avoidedMemberIds) => setMemberEdit({ ...memberEdit, avoidedMemberIds })} />
             <p className="badminton-member-sync-note">บันทึกชื่อและมือในข้อมูลสมาชิก ใช้ต่อในรอบถัดไปและรอบที่ยังเปิดอยู่ โดยไม่เปลี่ยนประวัติเกมเดิม</p>
             {editingMember.line_user_id ? <p className="badminton-member-sync-note">คนนี้เชื่อมกับ LINE แล้ว ชื่อ LINE จะอัปเดตอัตโนมัติเมื่อเข้าหน้าลงชื่อครั้งถัดไป</p> : null}
             <div className="badminton-member-edit-actions">
@@ -2016,7 +2022,7 @@ function PricingPanel({ event, mutate, session, settlement }) {
   );
 }
 
-function SettlementPanel({ context, event, mutate, previousOutstanding, session, settlement }) {
+function SettlementPanel({ dashboard, context, event, mutate, previousOutstanding, session, settlement }) {
   const [copied, setCopied] = useState(false);
   const [outstandingCopied, setOutstandingCopied] = useState(false);
   const [outstandingQuery, setOutstandingQuery] = useState("");
@@ -2275,8 +2281,15 @@ function SettlementPanel({ context, event, mutate, previousOutstanding, session,
           </div>
         </div>
         <div className="badminton-card-title badminton-payment-list-title"><WalletCards size={19} /><div><h2>ค่าใช้จ่ายรายคน</h2></div></div>
+        <button className="badminton-primary" type="button" disabled={!collectionRows.length} onClick={() => {
+          const missing = collectionRows.filter((row) => !row.billingFinalized);
+          if (missing.length) { window.alert(`ยังสรุปยอดไม่ครบ ${missing.length} คน\n${missing.map((row) => row.name).join(", ")}\nกรุณาสรุปให้ครบก่อนส่งยอด`); return; }
+          if (window.confirm("ยืนยันส่งยอดค่าใช้จ่ายรอบนี้ให้ผู้เล่นทุกคนเห็นพร้อมกันในหน้าชำระเงิน?\nผู้ที่รับเงินหน้างานแล้วจะไม่ถูกเรียกเก็บซ้ำ")) mutate(() => publishEventBills(event.id), "ส่งยอดค่าใช้จ่ายให้ผู้เล่นแล้ว", { actionKey: `publish-bills:${event.id}` });
+        }}>ส่งยอดค่าใช้จ่าย</button>
+        <p className="badminton-note">{(dashboard.payments || []).some((p) => p.admin_confirmed_at && !p.member_visible && !p.paid_at) ? "มียอดสรุปแล้วที่ยังไม่ได้ส่งให้ผู้เล่น" : "ยอดที่ส่งแล้วเปิดชำระได้"} · รับเงินหน้างานรายคนได้หลังสรุปยอด</p>
         <div className="badminton-pay-list">
           {collectionRows.map((row) => <PaymentRow
+            dashboard={dashboard}
             extraLabel={formatExtraItems(row.extraCharges)}
             key={row.memberId}
             onEditBill={(billRow) => setBillDraft({ row: billRow, amount: String(billRow.billedAmount) })}
@@ -2288,7 +2301,7 @@ function SettlementPanel({ context, event, mutate, previousOutstanding, session,
         {collectionSummary.finalizedCount > 0 && lineSummary.trim() ? <><textarea readOnly value={lineSummary} /><button className="badminton-primary" onClick={copySummary} type="button"><Copy size={18} /> {copied ? "คัดลอกแล้ว" : "คัดลอกสรุปส่ง LINE"}</button></> : <p className="badminton-note">กด “สรุปยอด” ของผู้เล่นก่อน จึงจะมีข้อความยอดเรียกเก็บสำหรับส่ง LINE</p>}
       </div>
       {paymentSettingsOpen ? <div className="badminton-modal-backdrop" role="presentation"><div aria-label="ตั้งค่าข้อความชำระเงินใน LINE" aria-modal="true" className="badminton-custom-charge-modal badminton-payment-settings-modal" role="dialog"><div className="badminton-modal-title"><div><p className="badminton-kicker">ตั้งค่าชำระเงิน</p><h2>ข้อความที่บอทส่ง</h2></div><button aria-label="ปิดการตั้งค่าชำระเงิน" onClick={() => setPaymentSettingsOpen(false)} type="button"><X size={19} /></button></div><label className="badminton-line-payment-summary-toggle"><span><strong>ส่งรายชื่อพร้อมยอดค่าใช้จ่าย</strong><small>{context.clubs.line_payment_include_summary !== false ? "เปิดอยู่ · ส่งรายชื่อพร้อมยอด แล้วตามด้วยการ์ดชำระเงิน" : "ปิดอยู่ · ส่งเฉพาะการ์ดชำระเงิน"}</small></span><input aria-label="ส่งรายชื่อและยอดค่าใช้จ่ายใน LINE" checked={context.clubs.line_payment_include_summary !== false} onChange={(changeEvent) => { const checked = changeEvent.target.checked; mutate(() => updateLinePaymentSummarySetting(context.club_id, checked), checked ? "เปิดส่งรายชื่อพร้อมยอดใน LINE แล้ว" : "ปิดส่งรายชื่อพร้อมยอดใน LINE แล้ว", { actionKey: `payment-summary:${context.club_id}` }); }} type="checkbox" /></label><p className="badminton-settings-help">ใช้กับคำสั่ง “ชำระเงิน” และ “แจ้งโอน” ใน LINE</p></div></div> : null}
-      {billDraft ? <div className="badminton-modal-backdrop" role="presentation"><form aria-label={`สรุปยอดเรียกเก็บ ${billDraft.row.name}`} className="badminton-custom-charge-modal badminton-bill-modal" onSubmit={confirmBill}><div className="badminton-modal-title"><div><p className="badminton-kicker">ยอดเรียกเก็บรายคน</p><h2>{billDraft.row.name}</h2></div><button aria-label="ปิดหน้าต่างสรุปยอด" onClick={() => setBillDraft(null)} type="button"><X size={19} /></button></div><div className="badminton-calculated-amount"><span>ยอดที่ระบบคำนวณ</span><strong>{baht(billDraft.row.billingFinalized && billDraft.row.calculatedAmount !== null ? billDraft.row.calculatedAmount : billDraft.row.roundedDue)} บาท</strong><small>ข้อมูลนี้แสดงเฉพาะแอดมิน สมาชิกจะไม่เห็น</small></div><label>ยอดเรียกเก็บจริง<input autoFocus inputMode="decimal" min="0" onChange={(changeEvent) => setBillDraft({ ...billDraft, amount: changeEvent.target.value })} required step="1" type="number" value={billDraft.amount} /><span>บาท</span></label><p className="badminton-bill-help">เมื่อยืนยัน สมาชิกจะเห็นเฉพาะยอดเรียกเก็บจริง และระบบตรวจสลิปจะเทียบกับยอดนี้</p><button className="badminton-primary" type="submit"><Check size={17} /> ยืนยันยอดเรียกเก็บ</button></form></div> : null}
+      {billDraft ? <div className="badminton-modal-backdrop" role="presentation"><form aria-label={`สรุปยอดเรียกเก็บ ${billDraft.row.name}`} className="badminton-custom-charge-modal badminton-bill-modal" onSubmit={confirmBill}><div className="badminton-modal-title"><div><p className="badminton-kicker">ยอดเรียกเก็บรายคน</p><h2>{billDraft.row.name}</h2></div><button aria-label="ปิดหน้าต่างสรุปยอด" onClick={() => setBillDraft(null)} type="button"><X size={19} /></button></div><div className="badminton-calculated-amount"><span>ยอดที่ระบบคำนวณ</span><strong>{baht(billDraft.row.billingFinalized && billDraft.row.calculatedAmount !== null ? billDraft.row.calculatedAmount : billDraft.row.roundedDue)} บาท</strong><small>ข้อมูลนี้แสดงเฉพาะแอดมิน สมาชิกจะไม่เห็น</small></div><label>ยอดเรียกเก็บจริง<input autoFocus inputMode="decimal" min="0" onChange={(changeEvent) => setBillDraft({ ...billDraft, amount: changeEvent.target.value })} required step="1" type="number" value={billDraft.amount} /><span>บาท</span></label><p className="badminton-bill-help">สรุปยอดนี้ไว้ก่อน แล้วกดส่งยอดค่าใช้จ่ายเมื่อครบทุกคน หรือกดรับเงินรายคนสำหรับชำระหน้างาน</p><button className="badminton-primary" type="submit"><Check size={17} /> ยืนยันยอดเรียกเก็บ</button></form></div> : null}
     </section>
   );
 }
@@ -2440,6 +2453,7 @@ function mapDashboardToEvent(dashboard) {
       extraCharges,
       paid: Boolean(payment?.paid_at),
       paidAmount: payment?.paid_at ? Number(payment.amount || 0) : null,
+      memberVisible: payment?.member_visible !== false,
       billingFinalized: isPaymentAdminConfirmed(payment),
       billedAmount: isPaymentAdminConfirmed(payment) ? Number(payment.amount || 0) : null,
       calculatedAmount: payment?.calculated_amount === null || payment?.calculated_amount === undefined ? null : Number(payment.calculated_amount),

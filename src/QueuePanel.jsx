@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ListOrdered, Pencil, Play, Plus, Settings, Timer, Trash2, Users, X } from "lucide-react";
+import GameHistoryButton from "./GameHistoryButton.jsx";
+import { avoidedPairs } from "./memberAvoidances.js";
 import CourtBookingPanel from "./CourtBookingPanel.jsx";
 import {
   cancelUpcomingQueues,
@@ -91,9 +93,13 @@ export function mapQueueDashboard(dashboard) {
 }
 
 export default function QueuePanel({ dashboard, event, isStaff = false, isTestMode = false, mutate, onOpenRound }) {
+  const [pairWarning, setPairWarning] = useState(null);
+  const warningResolver = useRef(null);
   const [editingMatchId, setEditingMatchId] = useState(null);
   const [manageMode, setManageMode] = useState(false);
   const [selectedQueueIds, setSelectedQueueIds] = useState([]);
+  const preparingRef = useRef(false);
+  const [preparing, setPreparing] = useState(false);
   const [planningProgress, setPlanningProgress] = useState(null);
   const [planningMessage, setPlanningMessage] = useState("");
   const [busyKeys, setBusyKeys] = useState(new Set());
@@ -128,6 +134,30 @@ export default function QueuePanel({ dashboard, event, isStaff = false, isTestMo
   });
   const waitingTimeEstimates = buildWaitingTimeEstimates({ waiting: availableWaiting, upcomingCount: upcoming.length, courtAvailableInSeconds, gameDurationSeconds: estimatedGameSeconds });
 
+  function confirmLineups(lineups) {
+    if (warningResolver.current) return Promise.resolve(false);
+    const pairs = [...new Set(lineups.flatMap((ids) => avoidedPairs(ids, dashboard.members || [])))];
+    if (!pairs.length) return Promise.resolve(true);
+    return new Promise((resolve) => { warningResolver.current = resolve; setPairWarning(pairs); });
+  }
+  function answerWarning(confirmed) {
+    warningResolver.current?.(confirmed); warningResolver.current = null; setPairWarning(null);
+  }
+  useEffect(() => {
+    setPairWarning(null); warningResolver.current = null;
+    return () => { warningResolver.current?.(false); };
+  }, [event.id]);
+  async function prepareQueue(work) {
+    if (preparingRef.current) return;
+    preparingRef.current = true; setPreparing(true);
+    try { await work(); }
+    catch (error) { window.alert(error.message); }
+    finally { preparingRef.current = false; setPreparing(false); }
+  }
+  async function startOnCourt(court) {
+    if (!await confirmLineups([(upcoming[0]?.players || []).map((p) => p.memberId)])) return;
+    return runAction(`start:${court.id}`, () => startNextQueueOnCourt({ eventId: event.id, courtId: court.id }), `นำคิว 1 ลง ${court.name} แล้ว`);
+  }
   async function runAction(key, work, notice, options = {}) {
     if (busyRef.current.has(key)) return false;
     busyRef.current.add(key);
@@ -157,7 +187,8 @@ export default function QueuePanel({ dashboard, event, isStaff = false, isTestMo
       || proposeFallbackQueueMatch(proposalPlayers, queue.matches, nextSequence);
     if (!proposal) throw new Error(queueProposalFailure(proposalPlayers, nextSequence));
     const create = proposal.fallback ? createFallbackQueueDraft : createQueueDraft;
-    await create({ eventId: event.id, memberIds: proposal.lineup.map((player) => player.memberId), teamAIds: proposal.teamA.map((player) => player.memberId) });
+    if (!await confirmLineups([proposal.lineup.map((p) => p.memberId)])) return;
+    await runAction("create", () => create({ eventId: event.id, memberIds: proposal.lineup.map((player) => player.memberId), teamAIds: proposal.teamA.map((player) => player.memberId) }), "ระบบจัด 1 คิวพร้อมเล่นแล้ว", { errorMode: "alert" });
     setPlanningMessage("");
     return proposal.fallback;
   }
@@ -168,7 +199,8 @@ export default function QueuePanel({ dashboard, event, isStaff = false, isTestMo
     try {
       const { lineups, reason } = await planQueueDrafts({ players: proposalPlayers, matches: queue.matches, nextSequence, onProgress: setPlanningProgress });
       if (!lineups.length) throw new Error(reason || queueProposalFailure(proposalPlayers, nextSequence));
-      await createQueueDraftsBatch({ eventId: event.id, lineups });
+      if (!await confirmLineups(lineups.map((lineup) => lineup.memberIds))) return;
+      await runAction("create", () => createQueueDraftsBatch({ eventId: event.id, lineups }), "ระบบจัดคิวทั้งหมดที่ทำได้พร้อมเล่นแล้ว", { errorMode: "alert" });
       setPlanningMessage(reason || "");
     } finally { setPlanningProgress(null); }
   }
@@ -202,6 +234,7 @@ export default function QueuePanel({ dashboard, event, isStaff = false, isTestMo
   }
 
   return <section className="badminton-queue-workspace">
+    <GameHistoryButton dashboard={dashboard}>ประวัติการเล่น</GameHistoryButton>
     <article className="badminton-card badminton-queue-summary"><div><ListOrdered size={20} /><span>รอเล่น<strong>{visibleWaiting.length}</strong></span></div><div><Play size={20} /><span>กำลังเล่น<strong>{playingMatches.length * 4}</strong></span></div><div><Timer size={20} /><span>คิวล่วงหน้า<strong>{upcoming.length}</strong></span></div></article>
     <div className="badminton-queue-courts">{event.courts.map((court) => {
       const match = playingByCourt.get(court.id);
@@ -209,13 +242,13 @@ export default function QueuePanel({ dashboard, event, isStaff = false, isTestMo
       const elapsedSeconds = match?.startedAt ? Math.max(0, Math.floor((clock - new Date(match.startedAt).getTime()) / 1000)) : 0;
       const courtLabel = match ? "กำลังเล่น" : timeStatus === "expired" ? "หมดเวลาแล้ว" : timeStatus === "upcoming" ? "ยังไม่ถึงเวลา" : "ว่าง";
       const blockedByPlayingText = queueHeadPlayingCourts.length ? `รอเกม ${queueHeadPlayingCourts.join(", ")} จบก่อน` : "";
-      return <article className={`badminton-card badminton-queue-court ${match ? "is-playing" : "is-empty"} is-${timeStatus}`} key={court.id}><header><div><strong>{court.name}</strong><span>{court.startsAt}–{court.endsAt}</span></div>{match ? <button aria-label={`นำเกมออกจาก ${court.name}`} className="badminton-queue-undo-court" disabled={busyKeys.has(`undo:${match.id}`)} onClick={() => undoPlayingMatch(match, court)} title="นำออกจากสนามและคืนเป็นคิว 1" type="button"><X size={18} /></button> : <b>{courtLabel}</b>}</header>{!match ? timeStatus === "active" ? <button className="badminton-primary" disabled={event.status !== "open" || !queueHeadIsApproved || queueHeadHasPlayingPlayer || busyKeys.has(`start:${court.id}`)} onClick={() => runAction(`start:${court.id}`, () => startNextQueueOnCourt({ eventId: event.id, courtId: court.id }), `นำคิว 1 ลง ${court.name} แล้ว`)} type="button"><Play size={17} /> {busyKeys.has(`start:${court.id}`) ? "กำลังลงสนาม…" : queueHeadHasPlayingPlayer ? blockedByPlayingText : queueHeadIsApproved ? "นำคิว 1 ลงสนาม" : upcoming.length ? upcoming[0].players.length < 4 ? "เติมคิว 1 ให้ครบ 4 คน" : "บันทึกคิว 1 ก่อน" : "รอคิวพร้อมเล่น"}</button> : timeStatus === "expired" ? <button className="badminton-queue-court-unavailable is-action" onClick={() => openExpiredCourt(court)} type="button">หมดเวลาจอง · ต่อเวลาเพื่อใช้คอร์ท</button> : <p className="badminton-queue-court-unavailable">เริ่มใช้คอร์ทได้เวลา {court.startsAt}</p> : <><QueueTeamPreview fullNames match={match} /><div className="badminton-queue-playing"><span>เล่นมาแล้ว <strong>{String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:{String(elapsedSeconds % 60).padStart(2, "0")}</strong></span><button className="badminton-primary" disabled={busyKeys.has(`finish:${match.id}`)} onClick={() => finishMatch(match, court)} type="button"><Check size={17} /> {busyKeys.has(`finish:${match.id}`) ? "กำลังจบเกม..." : "จบเกม"}</button></div></>}</article>;
+      return <article className={`badminton-card badminton-queue-court ${match ? "is-playing" : "is-empty"} is-${timeStatus}`} key={court.id}><header><div><strong>{court.name}</strong><span>{court.startsAt}–{court.endsAt}</span></div>{match ? <button aria-label={`นำเกมออกจาก ${court.name}`} className="badminton-queue-undo-court" disabled={busyKeys.has(`undo:${match.id}`)} onClick={() => undoPlayingMatch(match, court)} title="นำออกจากสนามและคืนเป็นคิว 1" type="button"><X size={18} /></button> : <b>{courtLabel}</b>}</header>{!match ? timeStatus === "active" ? <button className="badminton-primary" disabled={event.status !== "open" || !queueHeadIsApproved || queueHeadHasPlayingPlayer || busyKeys.has(`start:${court.id}`)} onClick={() => startOnCourt(court)} type="button"><Play size={17} /> {busyKeys.has(`start:${court.id}`) ? "กำลังลงสนาม…" : queueHeadHasPlayingPlayer ? blockedByPlayingText : queueHeadIsApproved ? "นำคิว 1 ลงสนาม" : upcoming.length ? upcoming[0].players.length < 4 ? "เติมคิว 1 ให้ครบ 4 คน" : "บันทึกคิว 1 ก่อน" : "รอคิวพร้อมเล่น"}</button> : timeStatus === "expired" ? <button className="badminton-queue-court-unavailable is-action" onClick={() => openExpiredCourt(court)} type="button">หมดเวลาจอง · ต่อเวลาเพื่อใช้คอร์ท</button> : <p className="badminton-queue-court-unavailable">เริ่มใช้คอร์ทได้เวลา {court.startsAt}</p> : <><QueueTeamPreview dashboard={dashboard} fullNames match={match} /><div className="badminton-queue-playing"><span>เล่นมาแล้ว <strong>{String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:{String(elapsedSeconds % 60).padStart(2, "0")}</strong></span><button className="badminton-primary" disabled={busyKeys.has(`finish:${match.id}`)} onClick={() => finishMatch(match, court)} type="button"><Check size={17} /> {busyKeys.has(`finish:${match.id}`) ? "กำลังจบเกม..." : "จบเกม"}</button></div></>}</article>;
     })}</div>
     <article className="badminton-card badminton-upcoming-queues">
       <div className="badminton-card-title"><ListOrdered size={20} /><div><h2>คิวล่วงหน้า</h2><p>ไม่จำกัดจำนวนคิว · อัตโนมัติเลือกผู้รอนานที่สุดก่อน แล้วเติมมือใกล้เคียง</p></div></div>
       <div className="badminton-queue-create-actions"><div className="badminton-auto-queue-actions">
-        <button className="badminton-primary" disabled={event.status !== "open" || availableWaiting.length < 4 || busyKeys.has("create")} onClick={() => runAction("create", createAutomaticDraft, "ระบบจัด 1 คิวพร้อมเล่นแล้ว", { errorMode: "alert" })} type="button"><Plus size={17} /> สร้าง 1 คิว</button>
-        <button className="badminton-primary" disabled={event.status !== "open" || availableWaiting.length < 4 || busyKeys.has("create")} onClick={() => runAction("create", createAllAutomaticDrafts, "ระบบจัดคิวทั้งหมดที่ทำได้พร้อมเล่นแล้ว", { errorMode: "alert" })} type="button"><ListOrdered size={17} /> {busyKeys.has("create") ? "กำลังจัดคิว…" : "สร้างทั้งหมด"}</button>
+        <button className="badminton-primary" disabled={event.status !== "open" || availableWaiting.length < 4 || preparing || busyKeys.has("create")} onClick={() => prepareQueue(createAutomaticDraft)} type="button"><Plus size={17} /> สร้าง 1 คิว</button>
+        <button className="badminton-primary" disabled={event.status !== "open" || availableWaiting.length < 4 || preparing || busyKeys.has("create")} onClick={() => prepareQueue(createAllAutomaticDrafts)} type="button"><ListOrdered size={17} /> {busyKeys.has("create") ? "กำลังจัดคิว…" : "สร้างทั้งหมด"}</button>
       </div><button className="badminton-secondary" disabled={event.status !== "open" || availableWaiting.length + availablePlaying.length < 1} onClick={() => { writeQueueWork(event.id, "new", null); setEditingMatchId("new"); }} type="button"><Users size={17} /> สร้างคิวด้วยตัวเอง</button></div>
       {planningProgress ? <p role="status">กำลังเตรียมคิว {planningProgress.completed} / {planningProgress.maximum}</p> : null}
       {planningMessage ? <p className="queue-work-notice" role="status">{planningMessage}</p> : null}
@@ -230,25 +263,26 @@ export default function QueuePanel({ dashboard, event, isStaff = false, isTestMo
       {upcoming.map((match, index) => <section className={`badminton-upcoming-card queue-compact-card is-${match.status}`} key={match.id}>
         <header><div className="queue-compact-heading">{manageMode ? <label className="queue-manage-checkbox"><input aria-label={`เลือกคิว ${index + 1}`} checked={selectedQueueIds.includes(match.id)} disabled={managingBusy} onChange={(eventObject) => setSelectedQueueIds((current) => eventObject.target.checked ? [...new Set([...current, match.id])] : current.filter((id) => id !== match.id))} type="checkbox" /></label> : null}<strong>คิว {index + 1}</strong><span>{match.status === "draft" ? match.players.length ? "คิวเดิม · กดแก้ไขเพื่อบันทึก" : "คิวว่าง" : match.players.length === 4 ? "พร้อมเล่น" : `บันทึกแล้ว · รอเติมอีก ${4 - match.players.length} คน`}</span>{hasLocalWork(match.id) ? <span className="queue-dirty-badge">ยังไม่บันทึก</span> : null}</div>
           <div className="badminton-queue-order-actions">{match.status === "approved" ? <><button aria-label={`เลื่อนคิว ${index + 1} ขึ้น`} disabled={managingBusy || index === 0 || upcoming[index - 1]?.status !== "approved" || busyKeys.has(`move:${match.id}`)} onClick={() => runAction(`move:${match.id}`, () => moveUpcomingQueue(match.id, -1), "เลื่อนคิวขึ้นแล้ว")} type="button">↑</button><button aria-label={`เลื่อนคิว ${index + 1} ลง`} disabled={managingBusy || index === upcoming.length - 1 || upcoming[index + 1]?.status !== "approved" || busyKeys.has(`move:${match.id}`)} onClick={() => runAction(`move:${match.id}`, () => moveUpcomingQueue(match.id, 1), "เลื่อนคิวลงแล้ว")} type="button">↓</button></> : null}<button aria-label={`แก้ไขคิว ${index + 1}`} disabled={managingBusy} onClick={() => setEditingMatchId(match.id)} type="button"><Pencil size={15} /> แก้ไข</button><button aria-label={`ลบคิว ${index + 1}`} className="queue-card-delete" disabled={managingBusy} onClick={() => cancelQueues([match])} type="button"><Trash2 size={15} /> ลบ</button></div>
-        </header><QueueTeamPreview fullNames match={match} />
+        </header><QueueTeamPreview dashboard={dashboard} fullNames match={match} />
       </section>)}{!upcoming.length ? <div className="badminton-empty">ยังไม่มีคิวล่วงหน้า</div> : null}
     </article>
-    {editingMatchId ? <QueueLineupEditor clock={clock} eventId={event.id} key={`${event.id}:${editingMatchId}`} match={upcoming.find((match) => match.id === editingMatchId)} workId={editingMatchId} isNew={editingMatchId === "new"} matches={queue.matches} onClose={() => setEditingMatchId(null)} playingCourtByMember={playingCourtByMember} queuePlayers={queue.players} runAction={runAction} upcoming={upcoming} /> : null}
+    {pairWarning ? <QueueModal title="มีผู้เล่นที่ไม่อยากเล่นด้วยกัน" className="queue-pair-warning" onClose={() => answerWarning(false)} footer={<><button className="badminton-secondary" type="button" onClick={() => answerWarning(false)}>แก้ไข/เลือกผู้เล่นใหม่</button><button className="badminton-primary" type="button" onClick={() => answerWarning(true)}>ยืนยันจัดทีม</button></>}><p>รายชื่อต่อไปนี้อยู่ในคอร์ทเดียวกัน</p>{pairWarning.map((pair) => <p key={pair}>{pair}</p>)}</QueueModal> : null}
+    {editingMatchId ? <QueueLineupEditor confirmLineups={confirmLineups} clock={clock} eventId={event.id} key={`${event.id}:${editingMatchId}`} match={upcoming.find((match) => match.id === editingMatchId)} workId={editingMatchId} isNew={editingMatchId === "new"} matches={queue.matches} onClose={() => setEditingMatchId(null)} playingCourtByMember={playingCourtByMember} queuePlayers={queue.players} runAction={runAction} upcoming={upcoming} /> : null}
     <article className="badminton-card badminton-queue-waiting"><div className="badminton-card-title"><Users size={20} /><div><h2>คิวรอเล่น</h2><p>แสดงเวลารอและลำดับคิวของแต่ละคน</p></div></div>{visibleWaiting.length ? <ol>{visibleWaiting.map((player) => {
       const draftPosition = draftPositionsByMember.get(player.memberId);
       const queuedStatus = queueStatusesByMember.get(player.memberId);
       const assignedQueue = upcoming.find((match) => match.queuePosition === draftPosition);
-      return <li key={player.memberId}><span><QueuePlayerName player={player} /><em>{skillLabel(player.skillLevel)}</em></span><small className="badminton-queue-wait-time"><span>รอแล้ว {formatMinuteSecondDuration(elapsedWaitSeconds(player.queuedAt, clock))}</span><span>{draftPosition ? `${queuedStatus === "draft" ? "กดแก้ไขเพื่อบันทึก" : assignedQueue?.players.length === 4 ? "พร้อมเล่น" : "รอเติมผู้เล่น"} · คิว ${draftPosition}` : waitingTimeEstimates.get(player.memberId) > 0 ? `คาดว่าอีก ≈ ${formatMinuteSecondDuration(waitingTimeEstimates.get(player.memberId))}` : "ใกล้ถึงคิว"}</span></small></li>;
+      return <li key={player.memberId}><span><QueuePlayerName dashboard={dashboard} player={player} /><em>{skillLabel(player.skillLevel)}</em></span><small className="badminton-queue-wait-time"><span>รอแล้ว {formatMinuteSecondDuration(elapsedWaitSeconds(player.queuedAt, clock))}</span><span>{draftPosition ? `${queuedStatus === "draft" ? "กดแก้ไขเพื่อบันทึก" : assignedQueue?.players.length === 4 ? "พร้อมเล่น" : "รอเติมผู้เล่น"} · คิว ${draftPosition}` : waitingTimeEstimates.get(player.memberId) > 0 ? `คาดว่าอีก ≈ ${formatMinuteSecondDuration(waitingTimeEstimates.get(player.memberId))}` : "ใกล้ถึงคิว"}</span></small></li>;
     })}</ol> : <div className="badminton-empty">ยังไม่มีผู้เล่นเช็กชื่อรอเข้าคิว</div>}</article>
   </section>;
 }
 
-function QueueTeamPreview({ fullNames = false, match }) {
-  return <div className={`badminton-queue-teams${fullNames ? " show-full-names" : ""}`}>{["A", "B"].map((team) => <div key={team}><span>ทีม {team}</span>{match.players.filter((player) => player.team === team).map((player) => <div key={player.memberId}><QueuePlayerName player={player} /><em>{skillLabel(player.skillLevel)}</em></div>)}</div>)}</div>;
+function QueueTeamPreview({ dashboard, fullNames = false, match }) {
+  return <div className={`badminton-queue-teams${fullNames ? " show-full-names" : ""}`}>{["A", "B"].map((team) => <div key={team}><span>ทีม {team}</span>{match.players.filter((player) => player.team === team).map((player) => <div key={player.memberId}><QueuePlayerName dashboard={dashboard} player={player} /><em>{skillLabel(player.skillLevel)}</em></div>)}</div>)}</div>;
 }
 
-function QueuePlayerName({ player }) {
-  return <strong className="badminton-queue-player-name"><span>{player.name}</span><small>{Number(player.gamesPlayed) || 0} รอบ</small></strong>;
+function QueuePlayerName({ dashboard, player }) {
+  return <strong className="badminton-queue-player-name"><span><GameHistoryButton dashboard={dashboard} memberId={player.memberId}>{player.name}</GameHistoryButton></span><small>{Number(player.gamesPlayed) || 0} รอบ</small></strong>;
 }
 
 function QueueModal({ title, onClose, children, footer, className = "" }) {
@@ -261,6 +295,7 @@ function QueueModal({ title, onClose, children, footer, className = "" }) {
     document.body.style.overflow = "hidden";
     dialogRef.current?.focus({ preventScroll: true });
     const onKeyDown = (eventObject) => {
+      if (dialogRef.current !== [...document.querySelectorAll(".queue-selection-modal")].at(-1)) return;
       if (eventObject.key === "Escape") { eventObject.preventDefault(); closeRef.current(); }
       if (eventObject.key !== "Tab") return;
       const focusable = [...dialogRef.current.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]')];
@@ -276,7 +311,7 @@ function QueueModal({ title, onClose, children, footer, className = "" }) {
   return createPortal(<div className="queue-modal-backdrop"><section aria-label={title} aria-modal="true" className={`queue-selection-modal ${className}`} ref={dialogRef} role="dialog" tabIndex={-1}><header><h2>{title}</h2><button aria-label="ปิดหน้าต่างเลือกคิว" onClick={onClose} type="button"><X size={22} /></button></header><div className="queue-modal-body">{children}</div><footer>{footer}</footer></section></div>, document.body);
 }
 
-function QueueLineupEditor({ clock, eventId, isNew, match, matches, onClose, playingCourtByMember, queuePlayers, runAction, upcoming, workId }) {
+function QueueLineupEditor({ confirmLineups, clock, eventId, isNew, match, matches, onClose, playingCourtByMember, queuePlayers, runAction, upcoming, workId }) {
   const freshDraft = () => ({ memberIds: (match?.players || []).map((player) => player.memberId), baseVersion: match?.revision || 0, baseSignature: queueLineupSignature(match?.players) });
   const [draft, setDraft] = useState(() => isNew ? freshDraft() : readQueueWork(eventId, workId) || freshDraft());
   const [dirty, setDirty] = useState(() => !isNew && Boolean(readQueueWork(eventId, workId)));
@@ -324,6 +359,7 @@ function QueueLineupEditor({ clock, eventId, isNew, match, matches, onClose, pla
   }
   async function save() {
     if (savingRef.current || selectedPlayers.length < 1 || conflict || selectedUnavailable) return;
+    if (!await confirmLineups([draft.memberIds])) return;
     savingRef.current = true; setSaving(true); setSaveError("");
     try {
       await saveQueueEditor((onError) => {

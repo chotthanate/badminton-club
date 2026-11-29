@@ -17,6 +17,12 @@ const initial = {
   queueMatches: [{ id: "fixture-draft", status: "draft", queue_position: 1, sequence: 1, revision: 1 }, { id: "fixture-approved", status: "approved", queue_position: 2, sequence: 2, revision: 1 }, { id: "fixture-playing", status: "playing", court_id: "fixture-court", sequence: 3, started_at: new Date(now - 420000).toISOString(), revision: 1 }],
   queueMatchPlayers: members.slice(0, 12).map((member, index) => ({ match_id: index < 4 ? "fixture-draft" : index < 8 ? "fixture-approved" : "fixture-playing", member_id: member.id, skill_level_snapshot: member.skill_level, team: index % 4 < 2 ? "A" : "B", position: (index % 2) + 1 })),
 };
+if (new URLSearchParams(window.location.search).get("features") === "1") {
+  initial.members = members.map((m, i) => ({ ...m, role: "member", active: true, avoided_member_ids: i === 0 ? [members[1].id] : [] }));
+  initial.courts = [{ id: "fixture-court", court_name: "คอร์ททดสอบ" }];
+  initial.queueMatches.push({ id: "fixture-completed", status: "completed", sequence: 4, court_id: "fixture-court", ended_at: new Date(now).toISOString() });
+  initial.queueMatchPlayers.push(...members.slice(0,4).map((m,i) => ({ match_id: "fixture-completed", member_id: m.id, team: i<2 ? "A" : "B", position: i%2+1 })));
+}
 const reorderMode = new URLSearchParams(window.location.search).get("reorder") === "1";
 const reorderIds = ["fixture-reorder-a", "fixture-reorder-b", "fixture-reorder-c", "fixture-playing"];
 const reorderInitial = {

@@ -6594,3 +6594,22 @@
     width: 100%;
   }
 }
+
+.badminton-app .game-history-name, .game-history-modal .game-history-name { min-height:0; height:auto; width:auto; display:inline; line-height:inherit; border-radius:0; appearance:none; border:0; padding:0; background:transparent; color:inherit; font:inherit; cursor:pointer; text-align:inherit; }
+.game-history-modal { max-height:85dvh; display:flex; flex-direction:column; gap:10px; }
+.game-history-modal header { display:flex; justify-content:space-between; align-items:center; }
+.game-history-list { overflow:auto; min-height:0; }
+.game-history-list article { padding:10px 0; border-bottom:1px solid #dae7de; }
+.game-history-list p { margin:4px 0; }
+.member-avoidances > div { max-height:200px; overflow:auto; }
+.member-avoidances > div > label { display:flex; align-items:center; gap:8px; padding:5px 0; }
+.member-avoidances input[type=checkbox] { width:20px; height:20px; min-height:20px; }
+.queue-pair-warning { max-width:440px; }
+
+.badminton-queue-workspace > .game-history-name { display:inline-flex; align-items:center; min-height:40px; padding:6px 12px; border-radius:12px; background:#e4f2eb; color:#087254; font-weight:700; }
+.game-history-list article > small { display:block; color:#68756c; }
+.game-history-modal { font-family:"FC Iconic","Noto Sans Thai",Tahoma,Arial,sans-serif; color:#173c2b; font-size:16px; }
+.game-history-modal header h2 { margin:0; font-size:22px; }
+.game-history-modal header > button { min-height:40px; padding:6px 12px; border:0; border-radius:12px; background:#edf5ef; color:#176b50; font:inherit; }
+.game-history-modal > select { min-height:44px; padding:8px 10px; border:1px solid #cbded2; border-radius:12px; background:#fff; font:inherit; }
+.game-history-modal > p { margin:0; }

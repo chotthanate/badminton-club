@@ -802,9 +802,11 @@ await check("overnight extension is additive from latest end, retains playing co
   assert.equal(await value("select ends_at::text as value from public.events where id=$1",[event]),'01:00:00');
   assert.equal(await value("select status as value from public.events where id=$1",[event]),'open');
   for(const table of Object.keys(before)) assert.deepEqual(await tableRows(table),before[table],table);
-  for(const [start,end] of [['20:00','01:30'],['21:00','00:30']]) {
+  for(const [start,end] of [['20:00','01:30']]) {
     await db.exec('savepoint unsafe_court'); await assert.rejects(courtUpsert(court,start,end),/คอร์ทกำลังเล่นอยู่/); await db.exec('rollback to unsafe_court');
   }
+  await courtUpsert(court,'21:00','00:30');
+  assert.equal(await value("select ends_at::text as value from public.events where id=$1",[event]),'00:30:00');
 });
 await check("closed expired court correction preserves paid, confirmed and pending-slip bills without reopening", async()=>{
   const court=await courtUpsert(null,'21:00','00:00',closedEvent);
@@ -903,6 +905,58 @@ await check("a booking cannot wrap through a full extra day", async()=>{
   const court=await courtUpsert(null,'21:00','20:45');
   await db.exec('savepoint full_day'); await assert.rejects(extendCourt(court),/น้อยกว่า 24/); await db.exec('rollback to full_day');
   assert.equal(await value("select ends_at::text as value from public.event_courts where id=$1",[court]),'20:45:00');
+});
+await check("preference edits are atomic, scoped to club and included in live operator snapshots", async()=>{
+  await value("select public.operator_update_member_with_preferences($1,'{}'::jsonb,$2::uuid[]) as value",[ids[0],[ids[1]]]);
+  assert.deepEqual(await value("select avoided_member_ids as value from public.club_members where id=$1",[ids[0]]),[ids[1]]);
+  const live=await value("select public.load_queue_state($1) as value",[event]);
+  assert.deepEqual(live.members.find((m)=>m.id===ids[0]).avoided_member_ids,[ids[1]]);
+  await db.exec('savepoint invalid_preference');
+  await assert.rejects(value("select public.operator_update_member_with_preferences($1,jsonb_build_object('nickname','Should rollback'),$2::uuid[]) as value",[ids[0],[ids[0]]]),/เลือกผู้เล่นอื่น/);
+  await db.exec('rollback to invalid_preference');
+  assert.equal(await value("select nickname as value from public.club_members where id=$1",[ids[0]]),'Player 1');
+  await db.exec('savepoint foreign_preference');
+  await assert.rejects(value("select public.operator_update_member_with_preferences($1,'{}'::jsonb,$2::uuid[]) as value",[ids[0],['99999999-0000-0000-0000-000000000001']]),/เลือกผู้เล่นอื่น/);
+  await db.exec('rollback to foreign_preference');
+});
+await check("release rejects incomplete bills, releases everyone atomically and preserves financial values", async()=>{
+  await db.query("insert into public.payments(club_id,event_id,member_id,amount,admin_confirmed_at,payment_status,recorded_by) values($1,$2,$3,95,now(),'awaiting',$4)",[club,event,ids[0],owner]);
+  assert.equal(await value("select member_visible as value from public.payments where event_id=$1 and member_id=$2",[event,ids[0]]),false);
+  await db.exec('savepoint incomplete_release');
+  await assert.rejects(value("select public.publish_event_bills($1) as value",[event]),/ยังสรุปยอดไม่ครบ/);
+  await db.exec('rollback to incomplete_release');
+  assert.equal(await value("select count(*)::int as value from public.payments where event_id=$1 and member_visible",[event]),0);
+  for(const id of ids.slice(1)) await db.query("insert into public.payments(club_id,event_id,member_id,amount,admin_confirmed_at,payment_status,recorded_by) values($1,$2,$3,95,now(),'awaiting',$4)",[club,event,id,owner]);
+  await db.query("update public.payments set paid_at=now(),payment_status='paid' where event_id=$1 and member_id=$2",[event,ids[0]]);
+  const before=await db.query("select id,amount,paid_at,admin_confirmed_at,payment_status from public.payments where event_id=$1 order by id",[event]);
+  assert.equal(await value("select public.publish_event_bills($1) as value",[event]),32);
+  assert.deepEqual((await db.query("select id,amount,paid_at,admin_confirmed_at,payment_status from public.payments where event_id=$1 order by id",[event])).rows,before.rows);
+  assert.equal(await value("select public.publish_event_bills($1) as value",[event]),0);
+  await db.query("update public.payments set amount=96 where event_id=$1 and member_id=$2",[event,ids[1]]);
+  assert.equal(await value("select member_visible as value from public.payments where event_id=$1 and member_id=$2",[event,ids[1]]),false);
+});
+await check("outsiders cannot edit preferences or release bills", async()=>{
+  await db.query("select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000099',true)");
+  for(const call of [()=>value("select public.publish_event_bills($1) as value",[event]),()=>value("select public.operator_update_member_with_preferences($1,'{}'::jsonb,$2::uuid[]) as value",[ids[0],[ids[1]]])]) {
+    await db.exec('savepoint denied_new_action'); await assert.rejects(call(),/ไม่มีสิทธิ์/); await db.exec('rollback to denied_new_action');
+  }
+});
+await check("student RLS hides their unpublished bill and all other members' bills", async()=>{
+  await db.exec("grant select on public.payments to authenticated; grant usage on schema auth to authenticated");
+  const student='10000000-0000-0000-0000-000000000088';
+  await db.query("insert into auth.users(id) values($1)",[student]);
+  await db.query("update public.club_members set profile_id=$1 where id=$2",[student,ids[0]]);
+  for(const id of ids.slice(0,2)) await db.query("insert into public.payments(club_id,event_id,member_id,amount,admin_confirmed_at,payment_status,recorded_by) values($1,$2,$3,95,now(),'awaiting',$4)",[club,event,id,owner]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[student]);
+  await db.exec('set local role authenticated');
+  assert.equal(await value("select count(*)::int as value from public.payments where event_id=$1",[event]),0);
+  await db.exec('reset role');
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+  await db.query("update public.payments set member_visible=true where event_id=$1",[event]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[student]);
+  await db.exec('set local role authenticated');
+  assert.deepEqual((await db.query("select member_id from public.payments where event_id=$1",[event])).rows.map((p)=>p.member_id),[ids[0]]);
+  await db.exec('reset role');
 });
 console.log(`Database behavioral checks: ${passed} passed`);
 await db.close();

@@ -1,5 +1,15 @@
 # Release handoff — 24 October 2026
 
+## History, avoidance warnings and explicit bill release — 29 November 2026
+
+- Added per-event game history from queue menu and member names in Queue, Players (owner/staff), and Payments. Counts use completed games only; no extra card row. Picker shows court and both teams, including departed players.
+- Player editor stores club-scoped `avoided_member_ids`; queue creation/manual edits/start warn on either person's preference across the whole court, with confirm/change actions. This is an operator warning, not an algorithm exclusion. No LINE messages are sent by it.
+- New/changed bills are hidden from LIFF/LINE until `publish_event_bills` validates complete summaries and atomically releases the event's confirmed bills. Onsite cash receipt is still available per person. Existing bills retain visibility; migration uses metadata defaults and updates no existing game or financial rows. Reopened or changed bills require another release. Publication has an audit record.
+- Migration `20261129115321_member_preferences_and_bill_release` applied transactionally through Management API with its history entry. `line-bot` deployed after comparing remote source with HEAD; no auth settings changed. Do not reapply migration.
+- Verified 426 unit tests, production build, 80 isolated database checks (including unchanged rows, scoped preferences, incomplete/repeated publication, onsite payment, student RLS), and mobile browser history/warning confirm/cancel flow. Updated an obsolete DB expectation to reflect the already-deployed permission to shorten live court end time. Concurrency/physical iOS and authenticated live slip submissions were not tested with real records.
+- Read-only before/after: real event `0381d014-79a6-42ef-a7df-05b84690ac7a` remains open with 54 signups, 54 attendance, 78 matches (62 completed/16 cancelled), 50 payments; test event `48446227-ad70-412a-9cbc-85a49410ecb6` remains open with 40 signups/attendance, 24 matches (3 playing/4 approved), 1 payment. No real mutation was used for testing.
+- Security advisor notices for authenticated SECURITY DEFINER RPCs are expected for the two new checked operator/admin endpoints; PUBLIC/anon execution revoked. Existing unrelated password protection advisory remains. External error alert destination is still deferred at the user's request.
+
 ## Completed-game display — 29 November 2026
 
 - Players and Payments show completed games for the selected event in their existing time/metadata line, with no new card row or padding. `completedGames` counts completed match/player history independently of billing snapshot round units, and survives departure, finalized bills and payment. No billing formula, database or queue mutation changed.
