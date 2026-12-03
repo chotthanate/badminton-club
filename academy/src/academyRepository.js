@@ -52,6 +52,7 @@ function mapSession(row) {
 export function createAcademyRepository() {
   return {
     async getStudentDetails(studentId) { const {data,error}=await assertClient().from("academy_student_details").select("*").eq("student_id",studentId).maybeSingle(); if(error)throw error;return data; },
+    async saveAccount(input) {const {data,error}=await assertClient().functions.invoke("academy-registration",{body:{...input,action:"account"}});if(error || !data?.ok){let message=data?.error;try{if(!message&&error?.context)message=(await error.context.json()).error;}catch{}throw new Error(message || "บันทึกบัญชีไม่สำเร็จ");}return data;},
     async saveRegistration(input) { const {data,error}=await assertClient().functions.invoke("academy-registration",{body:input}); if(error || !data?.ok)throw new Error(data?.error || "บันทึกข้อมูลไม่สำเร็จ"); },
     async listFeedback() { const {data,error}=await assertClient().from("academy_feedback").select("*").order("updated_at",{ascending:false});if(error)throw error;return data; },
     async saveFeedback(rows) {if(!rows.length)return;const {error}=await assertClient().from("academy_feedback").upsert(rows,{onConflict:"session_id,student_id"});if(error)throw error;},

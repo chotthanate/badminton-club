@@ -1,5 +1,13 @@
 # Release handoff — 24 October 2026
 
+## Registration/account refinement — 4 December 2026
+
+- One-page personal/emergency registration: credentials deferred to top settings gear > บัญชี; first-name label; required date of birth with computed age; custom blood group; primary phone/relationship and optional second emergency contact. Existing names, credentials, contact names and history are preserved; no birthdates are invented for old records.
+- New root migration `20261203185544_academy_registration_and_account_settings` and standalone equivalent (do not apply both on shared project). Adds columns/constraints, replaces own-profile save and adds own-username RPC; no real data updates/backfill.
+- Class passwords support 4–72 chars through server-only HMAC credential derivation with stable `ACADEMY_PASSWORD_PEPPER`, internal email and app_metadata version 1. Platform Auth settings unchanged; legacy native passwords still supported, club owner email excluded from password changes. Pepper must not be rotated without resetting affected Class passwords. Registration no longer requires or changes credentials.
+- Verified 430 club tests, 46 Class tests, 84 PGlite checks incl own registration without credentials, unchanged username, birthday rejection, custom blood/optional contacts and RLS; both builds and Edge TS compilation. Browser mobile mock saved successfully with second contact blank, then checked settings > account minimum length 4. No live user or credential was created/changed for testing. Screenshot `/tmp/badminton-class-registration-update.jpg`.
+- Current live preflight unchanged: real Dec 4 draft `eb500fc2-23a3-411a-bfbe-cad025cfde7f` 5 signups, 0 playing/upcoming; test round 40 signups, 3 playing/4 upcoming. Migration applied with legacy fingerprints and old Academy fields compared unchanged; two Class functions deployed. No OA/club functions or Auth settings changed. Live new-column API and unauthenticated-denial checks passed; advisors show only checked SECURITY DEFINER endpoints and existing password-protection advisory. Pages publishes with this commit; verify deployment and counts after publish.
+
 ## Class LINE login redirect fix — 4 December 2026
 
 - Preserve the intended Class URL and pending operation BEFORE `liff.init()`: SDK initialization can rewrite location to the shared club endpoint. Explicit login redirect always carries `app=academy`, plus selected class/payment view, and never OAuth code/state/tokens.

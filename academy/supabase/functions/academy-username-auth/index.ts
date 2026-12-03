@@ -1,3 +1,4 @@
+import {classAuthPassword} from "../_shared/accountPassword.js";
 import { createClient } from "npm:@supabase/supabase-js@2.110.6";
 
 const corsHeaders = {
@@ -21,7 +22,7 @@ Deno.serve(async (request) => {
     const action = String(body.action || "");
     const username = normalizeUsername(body.username);
     const password = String(body.password || "");
-    if (!/^[a-z0-9._-]{3,40}$/.test(username) || password.length < (action === "sign_in" ? 6 : 8)) {
+    if (!/^[a-z0-9._-]{3,40}$/.test(username) || Array.from(password).length < 4 || (action !== "sign_in" && password.length > 72)) {
       return json({ error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }, 400);
     }
 
@@ -34,8 +35,14 @@ Deno.serve(async (request) => {
       const { data: profile } = await admin.from("academy_profiles")
         .select("user_id, internal_email").ilike("username", username).eq("active", true).maybeSingle();
       if (!profile) return json({ error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }, 401);
+      let authPassword=password;
+      if(profile.internal_email.endsWith('@academy.invalid')){
+        const {data:identity,error:identityError}=await admin.auth.admin.getUserById(profile.user_id);
+        if(identityError || !identity.user)return json({error:"ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"},401);
+        if(identity.user.app_metadata?.academy_password_version===1)authPassword=await classAuthPassword(password,profile.internal_email,Deno.env.get('ACADEMY_PASSWORD_PEPPER') || '');
+      }
       const client = createClient(url, publishableKey, { auth: { persistSession: false } });
-      const { data, error } = await client.auth.signInWithPassword({ email: profile.internal_email, password });
+      const { data, error } = await client.auth.signInWithPassword({ email: profile.internal_email, password:authPassword });
       if (error || !data.session) return json({ error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }, 401);
       return json({ session: data.session });
     }
@@ -54,9 +61,9 @@ Deno.serve(async (request) => {
       const internalEmail = `${crypto.randomUUID()}@academy.invalid`;
       const { data: created, error: createError } = await admin.auth.admin.createUser({
         email: internalEmail,
-        password,
+        password:await classAuthPassword(password,internalEmail,Deno.env.get('ACADEMY_PASSWORD_PEPPER') || ''),
         email_confirm: true,
-        app_metadata: { academy_role: role },
+        app_metadata: { academy_role: role, academy_password_version:1 },
       });
       if (createError || !created.user) return json({ error: createError?.message || "สร้างบัญชีไม่สำเร็จ" }, 400);
       const userId = created.user.id;
@@ -73,7 +80,9 @@ Deno.serve(async (request) => {
       const { data: target } = await admin.from("academy_profiles").select("internal_email").eq("user_id", targetUserId).maybeSingle();
       // On shared hosting, Academy admins may never reset club/other-service accounts.
       if (!target || !target.internal_email.endsWith("@academy.invalid")) return json({ error: "บัญชีนี้ต้องเปลี่ยนรหัสผ่านจากระบบเดิม" }, 403);
-      const { error } = await admin.auth.admin.updateUserById(targetUserId, { password });
+      const {data:identity,error:identityError}=await admin.auth.admin.getUserById(targetUserId);
+      if(identityError || !identity.user)return json({error:'ไม่พบบัญชี'},400);
+      const { error } = await admin.auth.admin.updateUserById(targetUserId, { password:await classAuthPassword(password,target.internal_email,Deno.env.get('ACADEMY_PASSWORD_PEPPER') || ''),app_metadata:{...identity.user.app_metadata,academy_password_version:1} });
       if (error) return json({ error: "ตั้งรหัสผ่านใหม่ไม่สำเร็จ" }, 400);
       return json({ ok: true });
     }

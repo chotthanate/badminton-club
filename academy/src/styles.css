@@ -364,3 +364,12 @@ textarea:focus { border-color: #52a88d; box-shadow: 0 0 0 3px rgba(44,145,113,.1
 .payment-recipient { display:grid; gap:6px; padding:12px; background:#edf5f0; border-radius:12px; margin-bottom:12px; }
 .student-detail-tabs button { appearance:none; border:0; background:#edf3ef; color:#425d4d; padding:9px 10px; }
 .student-detail-tabs button.active { background:#d9eee3; color:#0b6e50; }
+
+.registration-section {display:grid;gap:12px;padding-top:18px;margin-top:14px;border-top:1px solid var(--line,#d9e5de);}
+.registration-section h2,.registration-section h3 {margin:0;font-size:17px;}
+.account-menu {display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;color:inherit;}
+.account-menu span {font-size:14px;color:#718078;}
+
+.top-actions {flex-wrap:wrap;justify-content:flex-end;}
+.topbar > div:first-child {min-width:0;}
+@media(max-width:480px){.topbar {gap:8px;}.top-actions {gap:4px;}}

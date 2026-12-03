@@ -113,6 +113,8 @@ export function createDemoRepository() {
       if (!invoice || invoice.status !== "unpaid") throw new Error("รายการนี้รับเงินไม่ได้");
       invoices = invoices.map((entry) => entry.id === invoiceId ? { ...entry, status: "paid", paidAt: new Date().toISOString() } : entry);
     },
+    async saveAccount() {return {ok:true};},
+    async saveRegistration() {return {ok:true};},
     async createProfile(input) {
       const { password: _password, ...safeInput } = input;
       const profile = { ...safeInput, id: crypto.randomUUID(), lineConnected: false };

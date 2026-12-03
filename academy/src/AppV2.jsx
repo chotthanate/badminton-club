@@ -1,3 +1,4 @@
+import AccountSettings from "./AccountSettings.jsx";
 import {skillLabel} from "../../src/skillLevels.js";
 import StudentPaymentPage from "./StudentPaymentPage.jsx";
 import PaymentReviews from "./PaymentReviews.jsx";
@@ -8,7 +9,7 @@ import FundPage from "./FundPage.jsx";
 import {studentRecords} from "./studentMetrics.js";
 import { resolveAcademyEntry } from "./lineEntry.js";
 import React, { useEffect, useMemo, useState } from "react";
-import { BookOpen, CalendarDays, Check, ChevronDown, ChevronUp, CreditCard, GraduationCap, LayoutDashboard, LogOut, Minus, PackagePlus, Plus, Save, Star, UserRound, Users, Wallet, X } from "lucide-react";
+import { BookOpen, CalendarDays, Check, ChevronDown, ChevronUp, CreditCard, GraduationCap, LayoutDashboard, LogOut, Minus, PackagePlus, Plus, Save, Settings, Star, UserRound, Users, Wallet, X } from "lucide-react";
 import { createAcademyRepository } from "./academyRepository.js";
 import { buildBillingPreview, formatBaht, validateScore } from "./billing.js";
 import { createDemoRepository } from "./demoRepository.js";
@@ -56,20 +57,21 @@ export default function AppV2() {
   if (!user) return <Login onLogin={setUser}/>;
   if (!isDemo && user.role === "student" && !user.registrationComplete) return <StudentRegistration user={user} repository={repository} onSaved={async()=>setUser(await repository.getCurrentUser())}/>;
   const nav = NAV[user.role] || NAV.student;
-  const activeTab = nav.some(([key]) => key === tab) ? tab : nav[0][0];
+  const activeTab = tab === "settings" ? "settings" : nav.some(([key]) => key === tab) ? tab : nav[0][0];
   const notify = (message) => { setNotice(message); window.setTimeout(() => setNotice(""), 3200); };
   const switchRole = async (role) => { const next = await repository.getCurrentUser(role); setUser(next); setTab(NAV[role][0][0]); };
   return <div className="academy-shell">
-    <header className="topbar"><div><span className="eyebrow">HEADSHOT</span><h1>Badminton Class</h1></div><div className="top-actions">{isDemo && <select value={user.role} onChange={(event) => switchRole(event.target.value)} aria-label="บทบาททดลอง"><option value="admin">แอดมิน</option><option value="teacher">ครู</option><option value="student">นักเรียน</option></select>}<span className="user-chip">{user.displayName}</span>{!isDemo&&!user.lineConnected&&<button className="small" onClick={async()=>{try{const result=await linkCurrentLineAccount();if(!result.redirecting)setUser(await repository.getCurrentUser());}catch(caught){setNotice(caught.message);}}}>เชื่อม LINE</button>}{!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => academySupabase.auth.signOut({scope:"local"}).then(() => setUser(null))}><LogOut/></button>}</div></header>
+    <header className="topbar"><div><span className="eyebrow">HEADSHOT</span><h1>Badminton Class</h1></div><div className="top-actions">{isDemo && <select value={user.role} onChange={(event) => switchRole(event.target.value)} aria-label="บทบาททดลอง"><option value="admin">แอดมิน</option><option value="teacher">ครู</option><option value="student">นักเรียน</option></select>}<span className="user-chip">{user.displayName}</span><button className="icon-button" aria-label="ตั้งค่า" onClick={()=>setTab("settings")}><Settings/></button>{!isDemo&&!user.lineConnected&&<button className="small" onClick={async()=>{try{const result=await linkCurrentLineAccount();if(!result.redirecting)setUser(await repository.getCurrentUser());}catch(caught){setNotice(caught.message);}}}>เชื่อม LINE</button>}{!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => academySupabase.auth.signOut({scope:"local"}).then(() => setUser(null))}><LogOut/></button>}</div></header>
     {isDemo && <div className="demo-banner">โหมดตัวอย่าง · ไม่แตะข้อมูลชมรมและข้อมูลจริง</div>}
-    <main><AcademyPage tab={activeTab} user={user} notify={notify}/></main>
+    <main><AcademyPage tab={activeTab} user={user} notify={notify} onAccountSaved={async()=>{if(!isDemo)setUser(await repository.getCurrentUser());}}/></main>
     <nav className="bottom-nav detailed-nav" style={{gridTemplateColumns:`repeat(${nav.length}, minmax(0,1fr))`}}>{nav.map(([key, label, Icon]) => <button key={key} className={activeTab === key ? "active" : ""} onClick={() => setTab(key)}><Icon/><span>{label}</span></button>)}</nav>
     {notice && <div className="toast"><Check/> {notice}</div>}
   </div>;
 }
 
-function AcademyPage({ tab, user, notify }) {
+function AcademyPage({ tab, user, notify, onAccountSaved }) {
   const data = useAcademyData(user);
+  if(tab === "settings")return <AccountSettings user={user} repository={repository} onSaved={onAccountSaved} notify={notify}/>;
   if (data.loading) return <section className="loading-card">กำลังโหลดข้อมูล Badminton Class…</section>;
   if (data.error) return <section className="empty-state"><h2>โหลดข้อมูลไม่สำเร็จ</h2><p>{data.error}</p><button onClick={data.reload}>ลองอีกครั้ง</button></section>;
   const props = { ...data, user, notify };
@@ -225,7 +227,7 @@ function LessonModal({ onClose, onSave }) {
 
 function AccountModal({ onClose, onSave }) {
   const [value, setValue] = useState({ displayName: "", username: "", password: "", role: "student" });
-  return <Modal title="เพิ่มบัญชี" eyebrow="นักเรียนหรือครู" onClose={onClose}><form onSubmit={(event) => { event.preventDefault(); onSave(value); }}><div className="form-grid"><label>ชื่อแสดง<input value={value.displayName} onChange={(event) => setValue({ ...value, displayName: event.target.value })} required/></label><label>ประเภท<select value={value.role} onChange={(event) => setValue({ ...value, role: event.target.value })}><option value="student">นักเรียน</option><option value="teacher">ครู</option></select></label><label>Username<input value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value.toLowerCase() })} pattern="[a-zA-Z0-9._-]{3,40}" required/></label><label>รหัสผ่านเริ่มต้น<input type="password" minLength="8" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label></div><button className="primary full">สร้างบัญชี</button></form></Modal>;
+  return <Modal title="เพิ่มบัญชี" eyebrow="นักเรียนหรือครู" onClose={onClose}><form onSubmit={(event) => { event.preventDefault(); onSave(value); }}><div className="form-grid"><label>ชื่อแสดง<input value={value.displayName} onChange={(event) => setValue({ ...value, displayName: event.target.value })} required/></label><label>ประเภท<select value={value.role} onChange={(event) => setValue({ ...value, role: event.target.value })}><option value="student">นักเรียน</option><option value="teacher">ครู</option></select></label><label>Username<input value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value.toLowerCase() })} pattern="[a-zA-Z0-9._-]{3,40}" required/></label><label>รหัสผ่านเริ่มต้น<input type="password" minLength="4" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label></div><button className="primary full">สร้างบัญชี</button></form></Modal>;
 }
 
 function ProductManager({ products, onCreate }) {

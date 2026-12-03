@@ -1016,10 +1016,32 @@ await check("Academy personal and emergency details cannot be read by another st
  for(const id of students){await db.query('insert into auth.users(id) values($1)',[id]);await db.query("insert into public.academy_profiles(user_id,username,internal_email,display_name,role) values($1::uuid,$1::text,$1::text||'@academy.invalid','fixture','student')",[id]);}
  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[students[0]]);
  await db.exec('set local role authenticated');
- await db.query('select public.academy_save_registration($1::jsonb)',[JSON.stringify({username:'student_one',nickname:'One',fullName:'Student One',age:25,gender:'LGBTQ+',phone:'0812345678',bloodGroup:'ไม่ทราบ',emergencyName:'Contact',emergencyPhone:'0899999999',emergencyRelationship:'เพื่อน'})]);
+ await db.query('select public.academy_save_registration($1::jsonb)',[JSON.stringify({username:'student_one',nickname:'One',fullName:'Student One',birthDate:'2000-04-15',age:25,gender:'LGBTQ+',phone:'0812345678',bloodGroup:'ไม่ทราบ',emergencyName:'Contact',emergencyPhone:'0899999999',emergencyRelationship:'เพื่อน'})]);
  assert.equal(await value('select count(*)::int as value from public.academy_student_details'),1);
  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[students[1]]);
  assert.equal(await value('select count(*)::int as value from public.academy_student_details'),0);
+ await db.exec('reset role');
+});
+await check("Class registration needs no account password, preserves username and stores birthday and optional contacts",async()=>{
+ await db.exec("grant usage on schema auth to authenticated");
+ const id='10000000-0000-0000-0000-000000000073';
+ await db.query('insert into auth.users(id) values($1)',[id]);
+ await db.query("insert into public.academy_profiles(user_id,username,internal_email,display_name,role) values($1,'line_existing_identity','line73@academy.invalid','Old','student')",[id]);
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[id]);await db.exec('set local role authenticated');
+ const fields={nickname:'New',fullName:'First',birthDate:'2001-12-15',gender:'หญิง',phone:'0812345678',bloodGroup:'อื่นๆ',bloodGroupOther:'AB Rh-',emergencyPhone:'0899999999',emergencyRelationship:'เพื่อน',emergencyPhone2:'',emergencyRelationship2:''};
+ await db.query('select public.academy_save_registration($1::jsonb)',[JSON.stringify(fields)]);
+ assert.equal(await value('select username as value from public.academy_profiles where user_id=auth.uid()'),'line_existing_identity');
+ assert.equal(await value('select registration_completed_at is not null as value from public.academy_profiles where user_id=auth.uid()'),true);
+ assert.equal(await value('select blood_group_other as value from public.academy_student_details where student_id=auth.uid()'),'AB Rh-');
+ assert.equal(await value('select emergency_phone_2 as value from public.academy_student_details where student_id=auth.uid()'),null);
+ await db.query('select public.academy_save_registration($1::jsonb)',[JSON.stringify({...fields,emergencyPhone2:'0811111111',emergencyRelationship2:'พี่'})]);
+ assert.equal(await value('select emergency_relationship_2 as value from public.academy_student_details where student_id=auth.uid()'),'พี่');
+ for(const patch of [{birthDate:'2999-01-01'},{bloodGroupOther:''},{emergencyPhone2:'0811111111',emergencyRelationship2:''}]){
+  await db.exec('savepoint registration_invalid');await assert.rejects(db.query('select public.academy_save_registration($1::jsonb)',[JSON.stringify({...fields,...patch})]));await db.exec('rollback to registration_invalid');
+ }
+ await db.query("select public.academy_save_account_username('class_student_73')");
+ assert.equal(await value('select username as value from public.academy_profiles where user_id=auth.uid()'),'class_student_73');
+ assert.equal(await value('select role as value from public.academy_profiles where user_id=auth.uid()'),'student');
  await db.exec('reset role');
 });
 console.log(`Database behavioral checks: ${passed} passed`);
