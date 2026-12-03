@@ -8,8 +8,18 @@ export function createDemoRepository() {
   let products = clone(demoProducts);
   let invoices = clone(demoInvoices);
   let venues = clone(demoVenues);
+  let feedback=[]; let fund=[];
 
   return {
+    async getStudentDetails(id){return {age:25,gender:"ไม่ระบุ",full_name:"ข้อมูลตัวอย่าง"};},
+    async listFeedback(){return clone(feedback);},
+    async saveFeedback(rows){for(const row of rows){feedback=feedback.filter((f)=>!(f.session_id===row.session_id&&f.student_id===row.student_id));feedback.push({...row,id:crypto.randomUUID()});}},
+    async completeHomework(id,done){const row=feedback.find((r)=>r.id===id);if(row)row.homework_completed=done;},
+    async updateStudentSkill(id,skill){const row=profiles.find((p)=>p.id===id);if(row)row.skillLevel=skill;},
+    async listFundEntries(){return clone(fund);},
+    async recordFundMovement(kind,amount,description){fund.unshift({id:crypto.randomUUID(),kind,amount_satang:kind==='withdrawal'?-amount:amount,description,created_at:new Date().toISOString()});},
+    async listPaymentReviews(){return [];},
+    async reviewPayment(){},
     mode: "demo",
     async getCurrentUser(role = "admin") {
       return clone(profiles.find((profile) => profile.role === role) || profiles[0]);

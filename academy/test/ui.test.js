@@ -15,7 +15,7 @@ test("Academy uses the detailed navigation and the dedicated today-player workfl
   assert.match(source, /className="checkin-session"/);
   assert.match(source, /type="checkbox" checked=\{entry\.attendance === "present"\}/);
   assert.match(source, /function SessionContext/);
-  assert.doesNotMatch(source, /arrivalTime|departureTime/);
+  assert.doesNotMatch(source, /departureTime/);
 });
 
 test("class creation has the requested venue and time defaults", async () => {
@@ -42,8 +42,9 @@ test("admin and student payment experiences are separated", async () => {
   assert.match(source, /ยอดค้างรวม/);
   assert.match(source, /รับเงินแบบ Manual แยกรายวัน/);
   assert.match(source, /repository\.markInvoicePaid/);
-  assert.match(source, /function StudentPayments/);
-  assert.match(source, /แนบสลิปและส่งตรวจ/);
+  assert.match(source, /StudentPaymentPage/);
+  const studentPayments = await readFile(new URL("../src/StudentPaymentPage.jsx", import.meta.url),"utf8");
+  assert.match(studentPayments, /แนบสลิปและส่งตรวจ/);
 });
 
 test("student cancellation, refreshments, expenses and profiles use the compact flows", async () => {

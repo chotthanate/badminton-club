@@ -1,6 +1,6 @@
-# Headshot Badminton Academy
+# Badminton Class
 
-แอป Academy แยกจากเว็บจัดรอบและคิวของชมรม เพื่อเก็บการลงชื่อ เช็กชื่อ เนื้อหาการเรียน KPI คะแนน ค่าใช้จ่าย และการชำระเงิน โดยไม่ใช้ตารางหรือ Supabase project เดียวกับเกมที่กำลังใช้งานจริง
+แอป Academy แยกจากเว็บจัดรอบและคิวของชมรม เพื่อเก็บการลงชื่อ เช็กชื่อ เนื้อหาการเรียน KPI คะแนน ค่าใช้จ่าย และการชำระเงิน โดยแยกตารางและสิทธิ์จากเกมที่กำลังใช้งานจริง
 
 ## ใช้งานในเครื่อง
 
@@ -9,16 +9,20 @@
 3. ใช้ `VITE_ACADEMY_DEMO_MODE=true` เพื่อดูข้อมูลจำลองโดยไม่เชื่อมฐานข้อมูล
 4. รัน `npm run dev`
 
-## เชื่อม Supabase project ใหม่
+## ระบบจริงและ LINE
 
-1. สร้าง Supabase project สำหรับ Academy โดยเฉพาะ
-2. apply migration ใน `supabase/migrations/20261119112931_academy_core.sql`
-3. deploy Edge Functions `academy-username-auth` และ `academy-line`
-4. ตั้ง `VITE_ACADEMY_SUPABASE_URL`, `VITE_ACADEMY_SUPABASE_PUBLISHABLE_KEY` และ `VITE_ACADEMY_DEMO_MODE=false`
-5. สร้างผู้ใช้แอดมินคนแรกจาก server/dashboard เท่านั้น โดยตั้ง `app_metadata.academy_role=admin` และเพิ่มแถวใน `academy_profiles`
-6. ตั้ง secrets `LINE_CHANNEL_SECRET` และ `LINE_CHANNEL_ACCESS_TOKEN` แล้วชี้ LINE webhook ไปที่ `academy-line`
+ใช้งาน Supabase project เดิมตามที่ผู้ใช้ยืนยันเมื่อ 3 ธันวาคม 2026 โดยแยกตาราง `academy_*`, helper schema `academy_private`, bucket สลิป และ Auth storage ออกจากเว็บจัดคิว ใช้ migration ฝั่ง root `20261203111656_academy_isolated_line_portal.sql` เพียงชุดเดียว ห้าม apply migration standalone ซ้ำใน project เดิม
 
-ห้ามนำ migration นี้ไป apply กับ Supabase project ของเว็บชมรม (`biwnmiedcfmfwuciybus`) เพราะระบบตั้งใจแยกฐานข้อมูลเพื่อป้องกันผลกระทบต่อรอบ คิว และยอดเงินจริง
+- Functions: `academy-line`, `academy-username-auth`, `academy-registration` และตัวส่งต่อ `line-bot` เดิม
+- Secrets ใหม่: `ACADEMY_LINE_GROUP_IDS`, `ACADEMY_LINE_ENDPOINT`, `ACADEMY_LINE_LIFF_ID`; ใช้ LINE channel/OA เดิมและไม่เปลี่ยนกลุ่มตีแบด
+- Public build variables ดู `.env.example`; production ตั้ง `VITE_ACADEMY_DEMO_MODE=false`
+- กลุ่มเรียน: `เปิดลงชื่อเรียน`, `ลงชื่อเรียน`, `ดูคลาส`, `ชำระค่าเรียน`; ในแชตส่วนตัว `เมนู` เลือกตีแบด/เรียน
+- LIFF เดิมเลือก `?app=academy`; นักเรียนเข้าสู่ระบบ LINE แล้วลงทะเบียนสามขั้นตอน แอดมินเริ่มด้วย username `admin` และรหัสเจ้าของเดิม จากนั้นเชื่อม LINE ได้
+- สลิปใช้ OCR และบัญชีรับเงินร่วมกับเว็บเดิม แต่รายการเรียนรอแอดมินตรวจยืนยันก่อนตัดยอด OCR ไม่ยืนยันเงินเข้าธนาคาร
+- เงินกองกลางนับค่าเรียนเฉพาะใบเรียกเก็บที่รับเงินแล้ว ไม่รวมค่าสนาม/สินค้า ประวัติฝาก/ถอนต้องระบุเหตุผล
+- การนำขึ้นใช้ต้องตรวจรอบ/รายชื่อ/คิวเดิมแบบอ่านอย่างเดียวก่อนและหลัง ห้าม seed ข้อมูลทดลองในระบบจริง
+
+สำหรับ project standalone ใหม่เท่านั้น ให้ใช้ migrations ใน `academy/supabase/migrations` แทนชุด shared และเตรียมบัญชีแอดมินผ่าน server ที่เชื่อถือได้
 
 ## สูตรค่าใช้จ่าย
 

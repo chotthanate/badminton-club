@@ -30,6 +30,7 @@ Thumbs.db
 
 # Local Supabase and Codex tooling
 supabase/.temp/
+academy/supabase/.temp/
 work/
 
 # Private OCR fixtures may contain names, account details, and transaction references

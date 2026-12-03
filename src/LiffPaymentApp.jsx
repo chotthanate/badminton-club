@@ -1,3 +1,4 @@
+import {PAYMENT_BANK_NAME,PAYMENT_BANK_ACCOUNT_DISPLAY,PAYMENT_BANK_ACCOUNT_COPY} from "./paymentRecipient.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, ImagePlus, LoaderCircle, ReceiptText, RefreshCw, ShieldCheck, UserPlus, UserRound, Users, X } from "lucide-react";
 import { baht, formatThaiDate } from "./badmintonLogic.js";
@@ -9,9 +10,6 @@ import { formatMemberDate, localizeError, pickLanguage, useLanguage } from "./la
 import { applyPaymentReceipt, createPaymentRefreshGate, isPaymentSelectable, reconcilePaymentReceipt, retainSelectablePaymentIds } from "./paymentSession.js";
 import "./paymentStatus.css";
 
-const PAYMENT_BANK_NAME = "ธนาคารไทยพาณิชย์";
-const PAYMENT_BANK_ACCOUNT_DISPLAY = "408-6-96159-5";
-const PAYMENT_BANK_ACCOUNT_COPY = "4086961595";
 
 export default function LiffPaymentApp() {
   const { language, setLanguage } = useLanguage();

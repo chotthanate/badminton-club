@@ -242,7 +242,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 create or replace function private.academy_is_session_teacher(p_session_id uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists(select 1 from public.academy_session_teachers where session_id = p_session_id and teacher_id = (select auth.uid()));
+  select coalesce(private.academy_role()='teacher',false) and exists(select 1 from public.academy_session_teachers where session_id = p_session_id and teacher_id = (select auth.uid()));
 $$;
 create or replace function private.academy_can_manage_session(p_session_id uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
@@ -321,7 +321,7 @@ begin
     return;
   end if;
   if v_session.status = 'cancelled' then raise exception 'cancelled session cannot be finalized'; end if;
-  select count(*) into v_attendee_count from public.academy_attendance where session_id = p_session_id and status = 'present';
+  select count(*) into v_attendee_count from public.academy_attendance a join public.academy_registrations r on r.session_id=a.session_id and r.student_id=a.student_id where a.session_id = p_session_id and a.status = 'present' and r.status='registered';
   if v_attendee_count = 0 then raise exception 'no present students'; end if;
   v_court_share := ceil((v_session.court_cost_satang::numeric / v_attendee_count) / 100) * 100;
 
@@ -330,18 +330,18 @@ begin
     join public.academy_attendance a on a.session_id = r.session_id and a.student_id = r.student_id
     where r.session_id = p_session_id and r.status = 'registered' and a.status = 'present'
   loop
-    select coalesce(sum(quantity * unit_price_satang), 0) into v_products
-      from public.academy_purchases where session_id = p_session_id and student_id = v_registration.student_id;
+    select coalesce(sum(p.quantity * p.unit_price_satang), 0) into v_products
+      from public.academy_purchases p where p.session_id = p_session_id and p.student_id = v_registration.student_id;
     insert into public.academy_invoices(session_id, student_id, total_satang)
       values (p_session_id, v_registration.student_id, v_session.service_fee_satang + v_court_share + v_products)
-      on conflict (session_id, student_id) do nothing returning id into v_invoice_id;
+      on conflict on constraint academy_invoices_session_id_student_id_key do nothing returning id into v_invoice_id;
     if v_invoice_id is null then raise exception 'billing already exists for a student'; end if;
     insert into public.academy_invoice_items(invoice_id, kind, description, unit_amount_satang)
       values (v_invoice_id, 'service_fee', 'ค่าบริการเรียน', v_session.service_fee_satang),
              (v_invoice_id, 'court_share', 'ส่วนแบ่งค่าสนาม', v_court_share);
     insert into public.academy_invoice_items(invoice_id, kind, description, quantity, unit_amount_satang, source_id)
-      select v_invoice_id, 'product', product_name_snapshot, quantity, unit_price_satang, id
-      from public.academy_purchases where session_id = p_session_id and student_id = v_registration.student_id;
+      select v_invoice_id, 'product', p.product_name_snapshot, p.quantity, p.unit_price_satang, p.id
+      from public.academy_purchases p where p.session_id = p_session_id and p.student_id = v_registration.student_id;
   end loop;
   update public.academy_sessions set status = 'finalized', finalized_at = now(), finalized_by = auth.uid(), updated_at = now() where id = p_session_id;
   insert into public.academy_audit_log(actor_id, action, entity_type, entity_id, details)

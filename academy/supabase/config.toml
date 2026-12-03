@@ -17,3 +17,6 @@ verify_jwt = false
 
 [functions.academy-line]
 verify_jwt = false
+
+[functions.academy-registration]
+verify_jwt = false

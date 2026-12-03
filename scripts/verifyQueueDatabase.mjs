@@ -18,7 +18,7 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 await db.exec(`
   create role anon; create role authenticated; create role service_role;
   create schema auth; create schema storage;
-  create table auth.users(id uuid primary key, raw_user_meta_data jsonb default '{}');
+  create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   create function auth.role() returns text language sql stable as $$ select coalesce(current_setting('request.jwt.claim.role', true), 'authenticated') $$;
   create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
@@ -957,6 +957,70 @@ await check("student RLS hides their unpublished bill and all other members' bil
   await db.exec('set local role authenticated');
   assert.deepEqual((await db.query("select member_id from public.payments where event_id=$1",[event])).rows.map((p)=>p.member_id),[ids[0]]);
   await db.exec('reset role');
+});
+await check("shared Academy namespace keeps student roles out of the club and isolates registrations", async()=>{
+  const student='10000000-0000-0000-0000-000000000077';
+  const other='10000000-0000-0000-0000-000000000078';
+  await db.exec("grant usage on schema auth to authenticated");
+  await db.query("insert into auth.users(id) values($1),($2)",[student,other]);
+  for(const [id,role] of [[owner,'admin'],[student,'student'],[other,'student']]) await db.query("insert into public.academy_profiles(user_id,username,internal_email,display_name,role) values($1::uuid,$1::text,$1::text||'@academy.invalid',$2,$2)",[id,role]);
+  await db.query("update public.academy_profiles set registration_completed_at=now()");
+  const session=await value("insert into public.academy_sessions(session_date,starts_at,ends_at,status,created_by) values(current_date+1,now()+interval '1 day',now()+interval '1 day 2 hours','open',$1) returning id as value",[owner]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[student]);
+  await db.exec('set local role authenticated');
+  assert.equal(await value("select public.is_club_operator($1) as value",[club]),false);
+  assert.equal(await value("select academy_private.academy_is_admin() as value"),false);
+  await db.query("insert into public.academy_registrations(session_id,student_id,status,source) values($1,$2,'registered','student')",[session,student]);
+  assert.equal(await value("select count(*)::int as value from public.academy_registrations where session_id=$1",[session]),1);
+  await db.exec('savepoint other_student');
+  await assert.rejects(db.query("insert into public.academy_registrations(session_id,student_id,status,source) values($1,$2,'registered','student')",[session,other]),/row-level security/);
+  await db.exec('rollback to other_student');
+  await db.exec('reset role');
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+  assert.equal(await value("select public.is_club_operator($1) as value",[club]),true);
+  assert.equal(await value("select academy_private.academy_is_admin() as value"),true);
+});
+await check("Academy multi-student payments and fund receipts remain atomic and tuition-only",async()=>{
+ const students=['10000000-0000-0000-0000-000000000071','10000000-0000-0000-0000-000000000072','10000000-0000-0000-0000-000000000073'];
+ for(const id of students)await db.query('insert into auth.users(id) values($1)',[id]);
+ for(const [id,role] of [[owner,'admin'],...students.map((id)=>[id,'student'])])await db.query("insert into public.academy_profiles(user_id,username,internal_email,display_name,role,registration_completed_at) values($1::uuid,$1::text,$1::text||'@academy.invalid',$2,$2,now())",[id,role]);
+ const session=await value("insert into public.academy_sessions(session_date,starts_at,ends_at,status,created_by,service_fee_satang,court_cost_satang) values(current_date+1,now()+interval '1 day',now()+interval '1 day 2 hours','open',$1,5000,9000) returning id as value",[owner]);
+ for(const [i,id] of students.entries()){
+  await db.query("insert into public.academy_registrations(session_id,student_id,status,source,cancelled_at) values($1,$2,$3,'admin',case when $3='cancelled' then now() else null end)",[session,id,i===2?'cancelled':'registered']);
+  await db.query("insert into public.academy_attendance(session_id,student_id,status) values($1,$2,'present')",[session,id]);
+ }
+ await value('select public.academy_finalize_session_billing($1) as value',[session]);
+ const invoices=(await db.query('select id,total_satang from public.academy_invoices where session_id=$1 order by student_id',[session])).rows;
+ assert.equal(invoices.length,2);assert.ok(invoices.every((i)=>Number(i.total_satang)===9500));
+ await value('select public.academy_finalize_session_billing($1) as value',[session]);
+ assert.equal(await value('select count(*)::int as value from public.academy_invoices where session_id=$1',[session]),2);
+ const path=students[0]+'/test.jpg';await db.query("insert into storage.objects(id,bucket_id,name) values(gen_random_uuid(),'academy-payment-slips',$1)",[path]);
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[students[0]]);
+ const ocr=JSON.stringify({amountSatang:19000,confidence:90,hash:'a'.repeat(64),text:'fixture'});
+ const payment=await value('select public.academy_submit_payment_with_ocr($1::uuid[],$2,$3::jsonb) as value',[invoices.map((i)=>i.id),path,ocr]);
+ assert.equal(await value('select count(*)::int as value from public.academy_payment_allocations where payment_id=$1',[payment]),2);
+ assert.equal(await value('select count(*)::int as value from public.academy_fund_entries'),0);
+ await db.exec('savepoint pay_again');await assert.rejects(value('select public.academy_submit_payment_with_ocr($1::uuid[],$2,$3::jsonb) as value',[invoices.map((i)=>i.id),path,ocr]),/invoice unavailable/);await db.exec('rollback to pay_again');
+ await db.exec('savepoint student_fund');await assert.rejects(value("select public.academy_record_fund_movement('deposit',100,'bad') as value"),/not authorized/);await db.exec('rollback to student_fund');
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+ await db.query('select public.academy_review_payment($1,true,$2)',[payment,'fixture review']);
+ assert.equal(Number(await value('select sum(amount_satang) as value from public.academy_fund_entries')),10000);
+ await db.exec('savepoint review_again');await assert.rejects(db.query('select public.academy_review_payment($1,true,$2)',[payment,'again']),/not reviewable/);await db.exec('rollback to review_again');
+ await value("select public.academy_record_fund_movement('deposit',2000,'fixture deposit') as value");
+ await value("select public.academy_record_fund_movement('withdrawal',3000,'fixture withdrawal') as value");
+ assert.equal(Number(await value('select sum(amount_satang) as value from public.academy_fund_entries')),9000);
+});
+await check("Academy personal and emergency details cannot be read by another student",async()=>{
+ const students=['10000000-0000-0000-0000-000000000075','10000000-0000-0000-0000-000000000076'];
+ await db.exec('grant usage on schema auth to authenticated');
+ for(const id of students){await db.query('insert into auth.users(id) values($1)',[id]);await db.query("insert into public.academy_profiles(user_id,username,internal_email,display_name,role) values($1::uuid,$1::text,$1::text||'@academy.invalid','fixture','student')",[id]);}
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[students[0]]);
+ await db.exec('set local role authenticated');
+ await db.query('select public.academy_save_registration($1::jsonb)',[JSON.stringify({username:'student_one',nickname:'One',fullName:'Student One',age:25,gender:'LGBTQ+',phone:'0812345678',bloodGroup:'ไม่ทราบ',emergencyName:'Contact',emergencyPhone:'0899999999',emergencyRelationship:'เพื่อน'})]);
+ assert.equal(await value('select count(*)::int as value from public.academy_student_details'),1);
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[students[1]]);
+ assert.equal(await value('select count(*)::int as value from public.academy_student_details'),0);
+ await db.exec('reset role');
 });
 console.log(`Database behavioral checks: ${passed} passed`);
 await db.close();

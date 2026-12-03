@@ -1,3 +1,4 @@
+import { prepareSlipFile } from "./slipFile.js";
 import { academySupabase } from "./supabase.js";
 
 function assertClient() {
@@ -9,8 +10,8 @@ function mapSession(row) {
   return {
     id: row.id,
     date: row.session_date,
-    startTime: row.starts_at?.slice(11, 16),
-    endTime: row.ends_at?.slice(11, 16),
+    startTime: new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Bangkok"}).format(new Date(row.starts_at)),
+    endTime: new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Bangkok"}).format(new Date(row.ends_at)),
     venue: row.venue,
     serviceFeeSatang: Number(row.service_fee_satang),
     courtCostSatang: Number(row.court_cost_satang),
@@ -22,8 +23,10 @@ function mapSession(row) {
       status: registration.status,
       source: registration.source,
       attendance: registration.attendance?.status || null,
+      arrivalTime: registration.arrival_time?.slice(0,5) || null,
+      attendedMinutes: registration.attendance?.attended_minutes ?? null,
     })),
-    purchases: (row.purchases || []).map((purchase) => ({
+    purchases: (row.registrations || []).flatMap((registration)=>registration.purchases || []).map((purchase) => ({
       id: purchase.id,
       studentId: purchase.student_id,
       productId: purchase.product_id,
@@ -48,25 +51,35 @@ function mapSession(row) {
 
 export function createAcademyRepository() {
   return {
+    async getStudentDetails(studentId) { const {data,error}=await assertClient().from("academy_student_details").select("*").eq("student_id",studentId).maybeSingle(); if(error)throw error;return data; },
+    async saveRegistration(input) { const {data,error}=await assertClient().functions.invoke("academy-registration",{body:input}); if(error || !data?.ok)throw new Error(data?.error || "บันทึกข้อมูลไม่สำเร็จ"); },
+    async listFeedback() { const {data,error}=await assertClient().from("academy_feedback").select("*").order("updated_at",{ascending:false});if(error)throw error;return data; },
+    async saveFeedback(rows) {if(!rows.length)return;const {error}=await assertClient().from("academy_feedback").upsert(rows,{onConflict:"session_id,student_id"});if(error)throw error;},
+    async completeHomework(id,completed) {const {error}=await assertClient().rpc("academy_complete_homework",{p_feedback_id:id,p_completed:completed});if(error)throw error;},
+    async updateStudentSkill(id,skill) {const {error}=await assertClient().rpc("academy_update_student_skill",{p_student_id:id,p_skill:skill});if(error)throw error;},
+    async listFundEntries() {const {data,error}=await assertClient().from("academy_fund_entries").select("*,invoice:academy_invoices(student_id,student:academy_profiles(display_name),session:academy_sessions(session_date))").order("created_at",{ascending:false});if(error)throw error;return data;},
+    async recordFundMovement(kind,amount,description) {const {error}=await assertClient().rpc("academy_record_fund_movement",{p_kind:kind,p_amount_satang:amount,p_description:description});if(error)throw error;},
+    async listPaymentReviews() {const {data,error}=await assertClient().from("academy_payments").select("*,payer:academy_profiles!academy_payments_payer_id_fkey(display_name)").in("status",["slip_pending","manual_review"]).order("submitted_at");if(error)throw error;return data;},
+    async reviewPayment(id,approved,note) {const {error}=await assertClient().rpc("academy_review_payment",{p_payment_id:id,p_approved:approved,p_note:note});if(error)throw error;},
+    async paymentImageUrl(path) {const {data,error}=await assertClient().storage.from("academy-payment-slips").createSignedUrl(path,120);if(error)throw error;return data.signedUrl;},
     mode: "supabase",
     async getCurrentUser() {
       const client = assertClient();
       const { data: { user }, error: userError } = await client.auth.getUser();
       if (userError) throw userError;
       if (!user) return null;
-      const { data, error } = await client.from("academy_profiles").select("*, academy_line_accounts(id)").eq("user_id", user.id).single();
+      const { data, error } = await client.from("academy_profiles").select("*, academy_line_accounts(id)").eq("user_id", user.id).eq("active",true).single();
       if (error) throw error;
-      return { id: data.user_id, username: data.username, displayName: data.display_name, role: data.role, lineConnected: data.academy_line_accounts?.length > 0 };
+      return { id: data.user_id, username: data.username, displayName: data.display_name, role: data.role, skillLevel:data.skill_level, registrationComplete:Boolean(data.registration_completed_at), lineConnected: data.academy_line_accounts?.length > 0 };
     },
     async listProfiles() {
-      const { data, error } = await assertClient().from("academy_profiles").select("user_id, username, display_name, role, academy_line_accounts(id)").order("display_name");
+      const { data, error } = await assertClient().from("academy_profiles").select("user_id, username, display_name, role, skill_level, registration_completed_at, academy_line_accounts(id), details:academy_student_details(age,gender)").order("display_name");
       if (error) throw error;
-      return data.map((row) => ({ id: row.user_id, username: row.username, displayName: row.display_name, role: row.role, lineConnected: row.academy_line_accounts?.length > 0 }));
+      return data.map((row) => ({ id: row.user_id, username: row.username, displayName: row.display_name, role: row.role, skillLevel:row.skill_level, registrationComplete:Boolean(row.registration_completed_at), age:row.details?.age, gender:row.details?.gender, lineConnected: row.academy_line_accounts?.length > 0 }));
     },
     async listSessions() {
       const { data, error } = await assertClient().from("academy_sessions").select(`
-        *, teachers:academy_session_teachers(teacher_id, checked_at), registrations:academy_registrations(*, student:academy_profiles!academy_registrations_student_id_fkey(display_name), attendance:academy_attendance(status)),
-        purchases:academy_purchases(*),
+        *, teachers:academy_session_teachers(teacher_id, checked_at), registrations:academy_registrations(*, student:academy_profiles(display_name), attendance:academy_attendance(status,attended_minutes), purchases:academy_purchases(*)),
         lesson_topics:academy_lesson_topics(*, kpis:academy_kpis(*, scores:academy_scores(student_id, score)))
       `).order("starts_at", { ascending: true });
       if (error) throw error;
@@ -129,8 +142,8 @@ export function createAcademyRepository() {
       });
       if (error) throw error;
     },
-    async register(sessionId, student) {
-      const { error } = await assertClient().from("academy_registrations").upsert({ session_id: sessionId, student_id: student.id, status: "registered", source: "student", cancelled_at: null }, { onConflict: "session_id,student_id" });
+    async register(sessionId, student, arrivalTime = null) {
+      const { error } = await assertClient().from("academy_registrations").upsert({ session_id: sessionId, student_id: student.id, status: "registered", source: "student", arrival_time: arrivalTime, cancelled_at: null }, { onConflict: "session_id,student_id" });
       if (error) throw error;
     },
     async cancelRegistration(sessionId, studentId) {
@@ -178,13 +191,14 @@ export function createAcademyRepository() {
       const { error } = await assertClient().rpc("academy_finalize_session_billing", { p_session_id: sessionId });
       if (error) throw error;
     },
-    async submitPayment(invoiceIds, file) {
+    async submitPayment(invoiceIds, file, ocr = {}) {
+      file = await prepareSlipFile(file);
       const client = assertClient();
       const { data: { user } } = await client.auth.getUser();
       const path = `${user.id}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
       const { error: uploadError } = await client.storage.from("academy-payment-slips").upload(path, file, { contentType: file.type, upsert: false });
       if (uploadError) throw uploadError;
-      const { error } = await client.rpc("academy_submit_payment", { p_invoice_ids: invoiceIds, p_slip_path: path });
+      const { error } = await client.rpc("academy_submit_payment_with_ocr", { p_invoice_ids: invoiceIds, p_slip_path: path, p_ocr:{text:ocr.text || "",amountSatang:ocr.amount == null ? null : Math.round(Number(ocr.amount)*100),confidence:Number(ocr.confidence)||0,reference:ocr.reference || null,hash:ocr.hash || null} });
       if (error) {
         await client.storage.from("academy-payment-slips").remove([path]);
         throw error;

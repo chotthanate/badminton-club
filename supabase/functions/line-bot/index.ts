@@ -10,6 +10,8 @@ import { loadPaymentBalances } from "../_shared/paymentRead.js";
 import { registrationProfile, registrationSnapshot, signupCancellationBlockReason } from "../_shared/liffProfile.js";
 import { buildArrivalTimeOptionsForEvent, normalizeArrivalTimeForEvent, sessionBoundsForEvent } from "../_shared/eventSchedule.js";
 
+import { academyRoute, serviceMenu } from "../_shared/academyRouting.js";
+
 const defaultPaymentRecipientNames = ["ณฐกฤต อินนะใจ", "NATHAKRIT INN", "NATHAKRIT INNAJAI"];
 
 const corsHeaders = {
@@ -29,6 +31,8 @@ Deno.serve(async (request) => {
   const rawBody = await request.text();
   const payload = safeJson(rawBody);
   const authorization = request.headers.get("Authorization");
+
+  if (payload?.action === "line_diagnostics") return lineDiagnostics(authorization,payload);
 
   if (payload?.action === "staff_login") return handleStaffLogin(payload);
   if (payload?.action === "get_live_queue") return handleLiveQueueRequest(payload);
@@ -237,6 +241,24 @@ async function receiveLineWebhook(request: Request, rawBody: string) {
 
   for (const event of payload?.events || []) {
     const groupId = event.source?.groupId;
+    if (!groupId && event.source?.type === "user" && event.type === "message" && ["เมนู","เริ่มต้น"].includes(String(event.message?.text || "").trim())) {
+      const menu=serviceMenu(Deno.env.get("LINE_LIFF_ID"));
+      if(menu)await replyLineMessages(event.replyToken,[menu],lineToken);
+      continue;
+    }
+    const academyGroups = (Deno.env.get("ACADEMY_LINE_GROUP_IDS") || "").split(",").map((id) => id.trim()).filter(Boolean);
+    if (academyRoute(event, { clubGroupId: configuredClub.line_group_id, academyGroupIds: academyGroups })) {
+      await forwardAcademyEvent(event, channelSecret, lineToken);
+      continue;
+    }
+    // Never bind an Academy group as the legacy club's initial group.
+    if (groupId && academyGroups.includes(groupId) && groupId !== configuredClub.line_group_id) continue;
+    if (groupId && groupId !== configuredClub.line_group_id && event.type === "message" && String(event.message?.text || "").trim() === "ตรวจกลุ่มเรียน") {
+      const response = await fetch(`https://api.line.me/v2/bot/group/${encodeURIComponent(groupId)}/summary`, { headers:{ Authorization:`Bearer ${lineToken}` }, signal:AbortSignal.timeout(5000) });
+      const summary = response.ok ? await response.json() : null;
+      await replyLine(event.replyToken, `กลุ่ม: ${summary?.groupName || "กลุ่มเรียน"}\nรหัสกลุ่ม: ${groupId}\nส่งรหัสนี้ให้แอดมินตั้งค่ากลุ่มเรียน ระบบยังไม่เปลี่ยนการผูกกลุ่มตีแบด`, lineToken);
+      continue;
+    }
     if (groupId && !configuredClub.line_group_id) {
       await admin.from("clubs").update({ line_group_id: groupId }).eq("id", clubId);
       configuredClub.line_group_id = groupId;
@@ -1899,4 +1921,52 @@ function displayEndTime(value: string) {
 
 function signupLabel(status: string) {
   return ({ coming: "ไป", not_coming: "ไม่ไป" } as Record<string, string>)[status] || status;
+}
+
+async function forwardAcademyEvent(event: any, secret: string, lineToken: string) {
+  const endpoint = Deno.env.get("ACADEMY_LINE_ENDPOINT") || "";
+  if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/academy-line$/.test(endpoint)) {
+    await replyLine(event.replyToken, "ระบบเรียนแบดยังไม่พร้อมใช้งาน กรุณาติดต่อแอดมิน", lineToken);
+    return;
+  }
+  const body = JSON.stringify({ events: [event] });
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  try {
+    const response = await fetch(endpoint, { method:"POST", headers:{ "Content-Type":"application/json", "X-Line-Signature":btoa(String.fromCharCode(...new Uint8Array(digest))) }, body, signal:AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error("academy_forward_failed");
+  } catch {
+    console.error("academy_forward_failed");
+    await replyLine(event.replyToken, "เปิดระบบเรียนแบดไม่สำเร็จ กรุณาลองใหม่อีกครั้ง", lineToken);
+  }
+}
+
+async function lineDiagnostics(authorization: string | null, payload: any) {
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!authorization) return json({ error:"Unauthorized" },401);
+  let serviceAuthorized = Boolean(serviceKey && authorization === `Bearer ${serviceKey}`);
+  if (!serviceAuthorized) {
+    // Management may issue a different valid service JWT. Verify its privilege
+    // through Auth rather than trusting an unverified role claim or string match.
+    const probe = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global:{ headers:{ Authorization:authorization } }, auth:{persistSession:false} });
+    const { error } = await probe.auth.admin.listUsers({ page:1, perPage:1 });
+    serviceAuthorized = !error;
+  }
+  if (!serviceAuthorized) {
+    const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global:{ headers:{ Authorization:authorization } } });
+    const { data:{user}, error } = await client.auth.getUser();
+    if (error || !user) return json({ error:"Unauthorized" },401);
+    const { data:member } = await client.from("club_members").select("id").eq("club_id",Deno.env.get("LINE_CLUB_ID")).eq("profile_id",user.id).eq("role","admin").eq("active",true).maybeSingle();
+    if (!member) return json({ error:"Admin only" },403);
+  }
+  const token = Deno.env.get("LINE_CHANNEL_ACCESS_TOKEN");
+  const responses = await Promise.all(["quota","quota/consumption"].map((path)=>fetch(`https://api.line.me/v2/bot/message/${path}`,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(5000)})));
+  if (responses.some((r)=>!r.ok)) return json({error:"อ่านโควตา LINE ไม่สำเร็จ"},502);
+  const [quota,consumption]=await Promise.all(responses.map((r)=>r.json()));
+  let group=null;
+  if (/^C[a-f0-9]{32}$/.test(String(payload.groupId || ""))) {
+    const response=await fetch(`https://api.line.me/v2/bot/group/${payload.groupId}/summary`,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(5000)});
+    if(response.ok)group=await response.json();
+  }
+  return json({quota,consumption,group, sharedOa:true, checkedAt:new Date().toISOString()});
 }

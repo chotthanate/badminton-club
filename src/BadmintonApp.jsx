@@ -698,7 +698,7 @@ function AdminDashboard({ session }) {
             onPassword={() => setPasswordModalOpen(true)}
             onStaffAccess={() => setStaffAccessModalOpen(true)}
             onToggleTestMode={switchTestMode}
-            onSignOut={() => { if (canLeaveRound()) supabase.auth.signOut(); }}
+            onSignOut={() => { if (canLeaveRound()) supabase.auth.signOut({scope:"local"}); }}
             onTournamentNavigate={(eventObject) => { if (!canLeaveRound()) eventObject.preventDefault(); }}
             onAddTestPlayers={addDemoQueuePlayers}
             onCopyTestLink={copyTestLink}

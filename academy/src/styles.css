@@ -313,3 +313,54 @@ textarea:focus { border-color: #52a88d; box-shadow: 0 0 0 3px rgba(44,145,113,.1
   .session-tabs button { min-width: 136px; }
   .modal { padding: 18px; }
 }
+
+.academy-line-login { background:#06c755; min-height:48px; width:100%; margin:10px 0; }
+.login-alternative { margin-top:20px; text-align:left; }
+.login-alternative summary { cursor:pointer; color:#5b7168; font-size:14px; }
+.login-alternative form { display:grid; gap:12px; margin-top:14px; }
+.login-card > small, .login-alternative small { display:block; color:#657a70; line-height:1.5; }
+/* Class profiles and registration keep 44px controls without tall empty cards. */
+.student-registration { max-width:680px; margin:24px auto; padding:16px; }
+.registration-form { display:grid; gap:12px; }
+.registration-form h1 { font-size:24px; margin:0; }
+.registration-form h2 { font-size:19px; margin:8px 0 0; }
+.registration-form label,.student-overview-head label { display:grid; gap:4px; }
+.registration-form input,.registration-form select,.student-overview-head select { min-height:44px; font-size:16px; }
+.registration-steps,.registration-actions,.student-detail-tabs { display:flex; gap:8px; }
+.registration-steps span { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; background:#edf3ef; }
+.registration-steps .active,.student-detail-tabs .active { background:#d9eee3; color:#0b6e50; font-weight:700; }
+.registration-actions { justify-content:flex-end; margin-top:10px; }
+.student-overview { display:grid; gap:12px; min-width:0; }
+.student-overview-head { display:flex; justify-content:space-between; gap:12px; align-items:center; }
+.student-overview-head h2,.student-overview-head p { margin:2px 0; }
+.student-overview-head p { color:#64796e; font-size:14px; }
+.student-detail-tabs { overflow-x:auto; padding-bottom:4px; }
+.student-detail-tabs button { min-height:40px; white-space:nowrap; font-size:13px; border-radius:10px; }
+.student-summary-metrics { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.student-summary-metrics article { padding:12px; background:#edf6f0; border-radius:14px; display:grid; gap:2px; }
+.student-summary-metrics strong { font-size:20px; }
+.homework-card,.student-overview .card { margin:0; padding:14px; }
+.homework-item { padding:10px 0; border-bottom:1px solid #e3eae5; }
+.homework-item p { white-space:pre-wrap; margin:0 0 4px; }
+.homework-item label { display:flex; gap:8px; align-items:center; margin-top:8px; }
+.homework-item input[type=checkbox] { width:20px; height:20px; min-height:20px; }
+.personal-data { display:grid; grid-template-columns:130px minmax(0,1fr); gap:8px; font-size:14px; }
+.personal-data dt { color:#64796e; }.personal-data dd { margin:0; overflow-wrap:anywhere; }
+.table-scroll { overflow-x:auto; max-width:100%; }.table-scroll table { width:100%; border-collapse:collapse; font-size:13px; }
+.table-scroll th,.table-scroll td { padding:9px 8px; text-align:left; border-bottom:1px solid #e2ebe5; white-space:nowrap; }
+.progress-row { display:grid; gap:4px; margin:12px 0; font-size:14px; }.progress-row progress { width:100%; accent-color:#0b7855; }
+.homework-edit-list { display:grid; gap:10px; margin:14px 0; }.homework-edit-list label { display:grid; gap:8px; padding:12px; }
+.homework-edit-list textarea { width:100%; min-height:80px; font:inherit; font-size:16px; }
+.fund-balance { display:grid; gap:4px; background:#e8f4ed; }.fund-balance strong { font-size:30px; }
+.fund-movement { display:grid; gap:10px; }.fund-movement input,.fund-movement select { min-height:44px; }
+.fund-entry { display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid #e2eae4; }
+.fund-entry span { display:grid; gap:3px; }.fund-entry small { color:#687b70; font-size:12px; }.fund-entry b { white-space:nowrap; }
+.student-signup { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin:14px 0; }.student-signup label { display:grid; gap:4px; }.student-signup select { min-height:44px; }
+.payment-member-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; max-height:180px; overflow:auto; margin-top:10px; }
+.payment-member-picker label { min-height:40px; display:flex; gap:7px; align-items:center; font-size:14px; }.payment-member-picker input { width:18px; height:18px; min-height:18px; }
+.ocr-summary { display:grid; gap:6px; background:#eff7f0; padding:12px; border-radius:12px; }.ocr-summary img { max-width:100%; max-height:240px; object-fit:contain; }
+.review-row { display:flex; flex-wrap:wrap; gap:7px; border-bottom:1px solid #dce8e0; padding:12px 0; }.review-row>strong,.review-row>p { width:100%; margin:0; }.review-row>button { min-height:40px; }
+@media(max-width:600px){.detailed-nav button { min-width:0; padding:8px 2px; }.detailed-nav button span { font-size:10px; }.student-registration { margin:8px auto; padding:10px; }.student-overview-head { align-items:flex-start; }.personal-data { grid-template-columns:105px minmax(0,1fr); }}
+.payment-recipient { display:grid; gap:6px; padding:12px; background:#edf5f0; border-radius:12px; margin-bottom:12px; }
+.student-detail-tabs button { appearance:none; border:0; background:#edf3ef; color:#425d4d; padding:9px 10px; }
+.student-detail-tabs button.active { background:#d9eee3; color:#0b6e50; }
