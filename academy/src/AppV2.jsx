@@ -6,7 +6,7 @@ import StudentOverview from "./StudentOverview.jsx";
 import HomeworkPage from "./HomeworkPage.jsx";
 import FundPage from "./FundPage.jsx";
 import {studentRecords} from "./studentMetrics.js";
-import { academyEntryParameters } from "./lineEntry.js";
+import { resolveAcademyEntry } from "./lineEntry.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { BookOpen, CalendarDays, Check, ChevronDown, ChevronUp, CreditCard, GraduationCap, LayoutDashboard, LogOut, Minus, PackagePlus, Plus, Save, Star, UserRound, Users, Wallet, X } from "lucide-react";
 import { createAcademyRepository } from "./academyRepository.js";
@@ -14,7 +14,7 @@ import { buildBillingPreview, formatBaht, validateScore } from "./billing.js";
 import { createDemoRepository } from "./demoRepository.js";
 import { academySupabase, isAcademySupabaseConfigured, linkCurrentLineAccount, signInWithLine, signInWithUsername } from "./supabase.js";
 
-const entryParams = academyEntryParameters(window.location.search);
+const entryParams = resolveAcademyEntry(window.location.search,window.location.hash,()=>window.sessionStorage);
 const DEFAULT_VENUE = "สนามแบดมินตันเขาน้อย (สนามใหม่)";
 const isDemo = import.meta.env.VITE_ACADEMY_DEMO_MODE !== "false";
 const repository = isDemo ? createDemoRepository() : createAcademyRepository();

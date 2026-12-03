@@ -1,5 +1,12 @@
 # Release handoff — 24 October 2026
 
+## Class LINE login redirect fix — 4 December 2026
+
+- Preserve the intended Class URL and pending operation BEFORE `liff.init()`: SDK initialization can rewrite location to the shared club endpoint. Explicit login redirect always carries `app=academy`, plus selected class/payment view, and never OAuth code/state/tokens.
+- Root entry recovers Class on a genuine OAuth callback using a ten-minute tab-local pending intent, while ordinary club visits and explicit club payment/live/tournament links remain unchanged. Nested/multiply encoded `liff.state` is supported. Intent is removed after successful login/link; no OA settings, Auth config, functions or database changes.
+- Verified 430 club tests, 39 Class tests including mocked SDK URL mutation and callback recovery, and both production builds. Actual LINE account consent remains user acceptance; no real users/payments were created for testing.
+- Read-only preflight: Dec 4 real draft `eb500fc2-23a3-411a-bfbe-cad025cfde7f`: 5 signups, 0 playing/upcoming; test round 40 signups, 3 playing/4 upcoming. Preserve all current data through deployment.
+
 ## Badminton Class release — 3 December 2026
 
 - User authorized reusing existing Supabase after capacity check: DB ~28 MB and files ~159 MB (519 objects), below conservative Free quotas. New Academy tables, `academy_private`, slip bucket and browser auth storage are isolated. Shared migration `20261203111656_academy_isolated_line_portal` applied with migration history in one REPEATABLE READ transaction; fingerprints confirmed every monitored legacy club/auth/storage row unchanged. Never apply standalone Academy copies again to this project.

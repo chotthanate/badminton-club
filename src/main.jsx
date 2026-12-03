@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import AppErrorBoundary from "./AppErrorBoundary.jsx";
 import { getLiffMode } from "./liffMode.js";
 import "./badminton.css";
-import { academyEntryParameters } from "../academy/src/lineEntry.js";
+import { resolveAcademyEntry } from "../academy/src/lineEntry.js";
 
 const AcademyLineApp = lazy(() => import("../academy/src/LineEntryApp.jsx"));
 const BadmintonApp = lazy(() => import("./BadmintonApp.jsx"));
@@ -13,7 +13,7 @@ const LiveQueueApp = lazy(() => import("./LiveQueueApp.jsx"));
 const TournamentLiveApp = lazy(() => import("./TournamentLiveApp.jsx"));
 
 const liffMode = getLiffMode(window.location.search);
-const appMode = academyEntryParameters(window.location.search).get("app");
+const appMode = resolveAcademyEntry(window.location.search,window.location.hash,()=>window.sessionStorage).get("app");
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
