@@ -12,6 +12,24 @@ export const academySupabase = isAcademySupabaseConfigured
     })
   : null;
 
+export async function invokeAcademy(functionName,body,{authenticated=false}={}){
+  if(!academySupabase)throw new Error("ยังไม่ได้เชื่อมต่อระบบ Badminton Class");
+  let headers;
+  if(authenticated){
+    const {data,error}=await academySupabase.auth.getSession();
+    if(error || !data.session?.access_token)throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+    headers={Authorization:`Bearer ${data.session.access_token}`};
+  }
+  const {data,error}=await academySupabase.functions.invoke(functionName,{body,headers});
+  if(error){
+    let detail;
+    try{detail=(await error.context?.json())?.error;}catch{/* Non-JSON gateway response. */}
+    if(error.context?.status===401 && authenticated)throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+    throw new Error(detail || "ติดต่อระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
+  }
+  return data;
+}
+
 export async function signInWithUsername(username, password) {
   if (!academySupabase) throw new Error("ยังไม่ได้เชื่อมต่อ Supabase ของ Academy");
   const { data, error } = await academySupabase.functions.invoke("academy-username-auth", {
@@ -39,8 +57,8 @@ export function signInWithLine() {
 async function performLineSignIn() {
   const tokens = await getLineIdToken("academy:line:signin");
   if (!tokens) return { redirecting: true };
-  const { data, error } = await academySupabase.functions.invoke("academy-line", { body: { action: "sign_in", ...tokens } });
-  if (error || !data?.login?.token_hash) throw new Error(data?.error || "เข้าสู่ระบบ LINE ไม่สำเร็จ");
+  const data=await invokeAcademy("academy-line",{action:"sign_in",...tokens});
+  if (!data?.login?.token_hash) throw new Error(data?.error || "เข้าสู่ระบบ LINE ไม่สำเร็จ");
   const { data:verified, error:sessionError } = await academySupabase.auth.verifyOtp({token_hash:data.login.token_hash,type:"magiclink"});
   if (sessionError) throw new Error(sessionError.status===429 ? "มีการเข้าสู่ระบบพร้อมกันจำนวนมาก กรุณารอสักครู่แล้วลองใหม่" : "ยืนยันการเข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
   if (verified.user?.id !== data.login.user_id) { await academySupabase.auth.signOut({scope:"local"}); throw new Error("ข้อมูลบัญชีไม่ตรงกัน กรุณาเข้าสู่ระบบใหม่"); }
@@ -56,8 +74,8 @@ export function linkCurrentLineAccount() {
 async function performLineLink() {
   const tokens = await getLineIdToken("academy:line:link");
   if (!tokens) return { redirecting: true };
-  const { data, error } = await academySupabase.functions.invoke("academy-line", { body: { action: "link", ...tokens } });
-  if (error || !data?.ok) throw new Error(data?.error || "เชื่อม LINE ไม่สำเร็จ");
+  const data=await invokeAcademy("academy-line",{action:"link",...tokens},{authenticated:true});
+  if (!data?.ok) throw new Error(data?.error || "เชื่อม LINE ไม่สำเร็จ");
   clearAcademyLogin(window.sessionStorage);
   return data;
 }

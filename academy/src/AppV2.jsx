@@ -1,3 +1,4 @@
+import {ROLE_LABELS} from "./AdminSettings.jsx";
 import AccountSettings from "./AccountSettings.jsx";
 import {skillLabel} from "../../src/skillLevels.js";
 import StudentPaymentPage from "./StudentPaymentPage.jsx";
@@ -46,24 +47,30 @@ function useAcademyData(user) {
 
 export default function AppV2() {
   const [user, setUser] = useState(null);
+  const [starting,setStarting]=useState(!isDemo);
+  const [viewRole,setViewRole]=useState(entryParams.get("view")==="payments"||entryParams.has("session")?"student":null);
   const [tab, setTab] = useState(entryParams.get("view") === "payments" ? "payments" : "classes");
   const [notice, setNotice] = useState("");
   useEffect(() => {
     document.title="Badminton Class";
     (async()=>{try{const current=isDemo?await repository.getCurrentUser("admin"):await repository.getCurrentUser();setUser(current);
       if(current&&!isDemo&&sessionStorage.getItem("academy:line:link")==="1"){try{const result=await linkCurrentLineAccount();if(!result.redirecting)setUser(await repository.getCurrentUser());}catch(caught){setNotice(caught.message);}}
-    }catch{setUser(null);}})();
+    }catch{setUser(null);}finally{setStarting(false);}})();
   }, []);
+  if(starting)return <main className="loading-card">กำลังโหลดบัญชี…</main>;
   if (!user) return <Login onLogin={setUser}/>;
-  if (!isDemo && user.role === "student" && !user.registrationComplete) return <StudentRegistration user={user} repository={repository} onSaved={async()=>setUser(await repository.getCurrentUser())}/>;
-  const nav = NAV[user.role] || NAV.student;
+  const roles=user.roles || [user.role];
+  const currentRole=roles.includes(viewRole)?viewRole:user.role;
+  const activeUser={...user,role:currentRole};
+  if (!isDemo && currentRole === "student" && !user.registrationComplete) return <StudentRegistration user={user} repository={repository} onSaved={async()=>setUser(await repository.getCurrentUser())}/>;
+  const nav = NAV[currentRole] || NAV.student;
   const activeTab = tab === "settings" ? "settings" : nav.some(([key]) => key === tab) ? tab : nav[0][0];
   const notify = (message) => { setNotice(message); window.setTimeout(() => setNotice(""), 3200); };
   const switchRole = async (role) => { const next = await repository.getCurrentUser(role); setUser(next); setTab(NAV[role][0][0]); };
   return <div className="academy-shell">
-    <header className="topbar"><div><span className="eyebrow">HEADSHOT</span><h1>Badminton Class</h1></div><div className="top-actions">{isDemo && <select value={user.role} onChange={(event) => switchRole(event.target.value)} aria-label="บทบาททดลอง"><option value="admin">แอดมิน</option><option value="teacher">ครู</option><option value="student">นักเรียน</option></select>}<span className="user-chip">{user.displayName}</span><button className="icon-button" aria-label="ตั้งค่า" onClick={()=>setTab("settings")}><Settings/></button>{!isDemo&&!user.lineConnected&&<button className="small" onClick={async()=>{try{const result=await linkCurrentLineAccount();if(!result.redirecting)setUser(await repository.getCurrentUser());}catch(caught){setNotice(caught.message);}}}>เชื่อม LINE</button>}{!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => academySupabase.auth.signOut({scope:"local"}).then(() => setUser(null))}><LogOut/></button>}</div></header>
+    <header className="topbar"><div><span className="eyebrow">HEADSHOT</span><h1>Badminton Class</h1></div><div className="top-actions">{isDemo && <select value={user.role} onChange={(event) => switchRole(event.target.value)} aria-label="บทบาททดลอง"><option value="admin">แอดมิน</option><option value="teacher">ครู</option><option value="student">นักเรียน</option></select>}{!isDemo && roles.length>1 && <select aria-label="สลับบทบาท" value={currentRole} onChange={(event)=>{const next=event.target.value;setViewRole(next);setTab(NAV[next][0][0]);}}>{roles.map((role)=><option key={role} value={role}>{ROLE_LABELS[role]}</option>)}</select>}<span className="user-chip">{user.displayName}</span><button className="icon-button" aria-label="ตั้งค่า" onClick={()=>setTab("settings")}><Settings/></button>{!isDemo&&!user.lineConnected&&<button className="small" onClick={async()=>{try{const result=await linkCurrentLineAccount();if(!result.redirecting)setUser(await repository.getCurrentUser());}catch(caught){setNotice(caught.message);}}}>เชื่อม LINE</button>}{!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => academySupabase.auth.signOut({scope:"local"}).then(() => setUser(null))}><LogOut/></button>}</div></header>
     {isDemo && <div className="demo-banner">โหมดตัวอย่าง · ไม่แตะข้อมูลชมรมและข้อมูลจริง</div>}
-    <main><AcademyPage tab={activeTab} user={user} notify={notify} onAccountSaved={async()=>{if(!isDemo)setUser(await repository.getCurrentUser());}}/></main>
+    <main><AcademyPage key={currentRole} tab={activeTab} user={activeUser} notify={notify} onAccountSaved={async()=>{if(!isDemo)setUser(await repository.getCurrentUser());}}/></main>
     <nav className="bottom-nav detailed-nav" style={{gridTemplateColumns:`repeat(${nav.length}, minmax(0,1fr))`}}>{nav.map(([key, label, Icon]) => <button key={key} className={activeTab === key ? "active" : ""} onClick={() => setTab(key)}><Icon/><span>{label}</span></button>)}</nav>
     {notice && <div className="toast"><Check/> {notice}</div>}
   </div>;
@@ -111,7 +118,7 @@ function Dashboard({ sessions, paymentOptions }) {
 function TodayPlayers({ sessions, profiles, products, reload, notify }) {
   const [selectedId, setSelectedId] = useState(sessions.find((session) => session.id === entryParams.get("session"))?.id || sessions.find((session) => session.date === todayIso())?.id || sessions[0]?.id || "");
   const session = sessions.find((item) => item.id === selectedId) || sessions[0];
-  const students = profiles.filter((profile) => profile.role === "student");
+  const students = profiles.filter((profile) => (profile.roles||[profile.role]).includes("student"));
   const mutate = async (action, message) => { try { await action(); await reload(); notify(message); } catch (error) { window.alert(error.message); } };
   if (!session) return <section className="page"><div className="empty-state">ยังไม่มีคลาสสำหรับเช็กชื่อ</div></section>;
   const active = session.registrations.filter((entry) => entry.status === "registered");
@@ -128,7 +135,7 @@ function Classes({ sessions, profiles, venues, feedback, user, reload, notify })
   const mutate = async (action, message) => { try { await action(); await reload(); notify(message); } catch (error) { window.alert(error.message); } };
   if (showHomework && isStaff) return <><button className="class-back" onClick={()=>setShowHomework(false)}>← กลับหน้าคลาส</button><HomeworkPage sessions={sessions} feedback={feedback} user={user} repository={repository} reload={reload} notify={notify} initialSessionId={session?.id}/></>;
   const action = <div className="class-page-actions">{session && <SessionContext sessions={sessions} value={session.id} onChange={setSelectedId}/>} {user.role === "admin" && <button className="primary small" onClick={() => setShowCreate(true)}><Plus/> สร้างคลาส</button>}</div>;
-  return <section className="page compact-page"><PageTitle title="คลาสและเนื้อหาที่เรียน" subtitle="เลือกคลาส แล้วกดการ์ดเพื่อดูรายละเอียดและให้คะแนน" action={action}/>{session ? <>{user.role === "student" && <StudentSignup session={session} user={user} onDone={reload}/>}<div className="lesson-toolbar"><div><strong>เนื้อหาในคลาสนี้</strong><span>{session.lessons?.length || 0} หัวข้อ</span></div>{isStaff && <button className="small" onClick={()=>setShowHomework(true)}>การบ้าน</button>}{isStaff && <button className="primary small" onClick={() => setShowLesson(true)}><Plus/> เพิ่มหัวข้อเรียน</button>}</div><div className="lesson-grid">{(session.lessons || []).map((lesson) => <LessonCard key={lesson.id} lesson={lesson} students={session.registrations.filter((entry) => entry.attendance === "present")} editable={isStaff} onSave={(kpis) => mutate(() => repository.saveLessonScores(session.id, lesson.id, kpis), "บันทึกคะแนนแล้ว")}/>)}{!session.lessons?.length && <div className="empty-state lesson-empty">ยังไม่มีหัวข้อเรียนในคลาสนี้</div>}</div></> : <div className="empty-state">ยังไม่มีคลาส</div>}{showCreate && <CreateSessionModal venues={venues} teachers={profiles.filter((profile) => profile.role === "teacher")} onClose={() => setShowCreate(false)} onCreateVenue={async (name) => { const created = await repository.createVenue({ name }); await reload(); return created; }} onCreated={async (value) => { const created = await repository.createSession(value); setShowCreate(false); await reload(); setSelectedId(created.id); notify("สร้างคลาสแล้ว"); }}/>} {showLesson && session && <LessonModal onClose={() => setShowLesson(false)} onSave={(value) => mutate(async () => { await repository.addLesson(session.id, value); setShowLesson(false); }, "เพิ่มหัวข้อเรียนแล้ว")}/>}</section>;
+  return <section className="page compact-page"><PageTitle title="คลาสและเนื้อหาที่เรียน" subtitle="เลือกคลาส แล้วกดการ์ดเพื่อดูรายละเอียดและให้คะแนน" action={action}/>{session ? <>{user.role === "student" && <StudentSignup session={session} user={user} onDone={reload}/>}<div className="lesson-toolbar"><div><strong>เนื้อหาในคลาสนี้</strong><span>{session.lessons?.length || 0} หัวข้อ</span></div>{isStaff && <button className="small" onClick={()=>setShowHomework(true)}>การบ้าน</button>}{isStaff && <button className="primary small" onClick={() => setShowLesson(true)}><Plus/> เพิ่มหัวข้อเรียน</button>}</div><div className="lesson-grid">{(session.lessons || []).map((lesson) => <LessonCard key={lesson.id} lesson={lesson} students={session.registrations.filter((entry) => entry.attendance === "present")} editable={isStaff} onSave={(kpis) => mutate(() => repository.saveLessonScores(session.id, lesson.id, kpis), "บันทึกคะแนนแล้ว")}/>)}{!session.lessons?.length && <div className="empty-state lesson-empty">ยังไม่มีหัวข้อเรียนในคลาสนี้</div>}</div></> : <div className="empty-state">ยังไม่มีคลาส</div>}{showCreate && <CreateSessionModal venues={venues} teachers={profiles.filter((profile) => (profile.roles||[profile.role]).includes("teacher"))} onClose={() => setShowCreate(false)} onCreateVenue={async (name) => { const created = await repository.createVenue({ name }); await reload(); return created; }} onCreated={async (value) => { const created = await repository.createSession(value); setShowCreate(false); await reload(); setSelectedId(created.id); notify("สร้างคลาสแล้ว"); }}/>} {showLesson && session && <LessonModal onClose={() => setShowLesson(false)} onSave={(value) => mutate(async () => { await repository.addLesson(session.id, value); setShowLesson(false); }, "เพิ่มหัวข้อเรียนแล้ว")}/>}</section>;
 }
 
 function LessonCard({ lesson, students, editable, onSave }) {
@@ -161,7 +168,7 @@ function Expenses({ sessions, products, reload, notify }) {
 function Students({ profiles, sessions, paymentOptions, feedback, user, reload, notify }) {
   const [showCreate, setShowCreate] = useState(false);
   const [selected, setSelected] = useState(null);
-  const students = profiles.filter((item) => item.role === "student");
+  const students = profiles.filter((item) => (item.roles||[item.role]).includes("student"));
   return <section className="page students-page"><PageTitle title="รายชื่อนักเรียน" subtitle="กดชื่อนักเรียนเพื่อดูโปรไฟล์ สถิติ คะแนน และยอดค้าง" action={user.role === "admin" && <button className="primary small" onClick={() => setShowCreate(true)}><Plus/> เพิ่มบัญชี</button>}/><div className="student-grid">{students.map((student) => { const records = sessions.flatMap((session) => session.registrations.filter((entry) => entry.studentId === student.id)); return <button className="student-profile-card" key={student.id} onClick={() => setSelected(student)}><span className="student-avatar">{student.displayName.slice(0, 1)}</span><span><strong>{student.displayName}</strong><small>@{student.username}</small></span><span>{skillLabel(student.skillLevel || "Rookie-")} · <b>{studentRecords(sessions,student.id).reduce((sum,item)=>sum+item.hours,0).toFixed(1)}</b> ชม.</span><ChevronDown/></button>; })}</div>{selected && <StudentDetailModal student={selected} sessions={sessions} paymentOptions={paymentOptions} feedback={feedback} user={user} reload={reload} onClose={() => setSelected(null)}/>} {showCreate && <AccountModal onClose={() => setShowCreate(false)} onSave={async (value) => { await repository.createProfile(value); setShowCreate(false); await reload(); notify("สร้างบัญชีแล้ว"); }}/>}</section>;
 }
 

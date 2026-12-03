@@ -1,9 +1,20 @@
 import { prepareSlipFile } from "./slipFile.js";
-import { academySupabase } from "./supabase.js";
+import {defaultPaymentChannel} from "./paymentChannel.js";
+import { academySupabase, invokeAcademy } from "./supabase.js";
 
 function assertClient() {
   if (!academySupabase) throw new Error("ยังไม่ได้เชื่อมต่อ Supabase ของ Academy");
   return academySupabase;
+}
+
+export function mapAcademyUser(row){
+  const roles=row.roles || [row.role];
+  const role=["admin","teacher","student"].find((item)=>roles.includes(item));
+  const line=row.academy_line_accounts;
+  return {id:row.user_id,username:row.username,displayName:row.display_name,role,roles,
+    skillLevel:row.skill_level,registrationComplete:Boolean(row.registration_completed_at),
+    age:row.details?.age,gender:row.details?.gender,
+    lineConnected:Array.isArray(line)?line.length>0:Boolean(line?.id)};
 }
 
 function mapSession(row) {
@@ -52,8 +63,25 @@ function mapSession(row) {
 export function createAcademyRepository() {
   return {
     async getStudentDetails(studentId) { const {data,error}=await assertClient().from("academy_student_details").select("*").eq("student_id",studentId).maybeSingle(); if(error)throw error;return data; },
-    async saveAccount(input) {const {data,error}=await assertClient().functions.invoke("academy-registration",{body:{...input,action:"account"}});if(error || !data?.ok){let message=data?.error;try{if(!message&&error?.context)message=(await error.context.json()).error;}catch{}throw new Error(message || "บันทึกบัญชีไม่สำเร็จ");}return data;},
-    async saveRegistration(input) { const {data,error}=await assertClient().functions.invoke("academy-registration",{body:input}); if(error || !data?.ok)throw new Error(data?.error || "บันทึกข้อมูลไม่สำเร็จ"); },
+    async saveAccount(input) {return invokeAcademy("academy-registration",{...input,action:"account"},{authenticated:true});},
+    async saveRegistration(input) {return invokeAcademy("academy-registration",input,{authenticated:true});},
+    async getPaymentChannel(){
+      const {data,error}=await assertClient().from("academy_payment_channels").select("*").maybeSingle();
+      if(error)throw error;
+      return data || {...defaultPaymentChannel};
+    },
+    async savePaymentChannel(channel,revision){
+      const {data,error}=await assertClient().rpc("academy_save_payment_channel",{
+        p_bank_name:channel.bank_name,p_account_number:channel.account_number,p_account_name:channel.account_name,
+        p_qr_image:channel.qr_image,p_expected_updated_at:revision,
+      });
+      if(error)throw error;
+      return data;
+    },
+    async updateAccountRoles(account){
+      const {error}=await assertClient().rpc("academy_update_account_roles",{p_user_id:account.id,p_display_name:account.displayName,p_roles:account.roles});
+      if(error)throw error;
+    },
     async listFeedback() { const {data,error}=await assertClient().from("academy_feedback").select("*").order("updated_at",{ascending:false});if(error)throw error;return data; },
     async saveFeedback(rows) {if(!rows.length)return;const {error}=await assertClient().from("academy_feedback").upsert(rows,{onConflict:"session_id,student_id"});if(error)throw error;},
     async completeHomework(id,completed) {const {error}=await assertClient().rpc("academy_complete_homework",{p_feedback_id:id,p_completed:completed});if(error)throw error;},
@@ -71,12 +99,12 @@ export function createAcademyRepository() {
       if (!user) return null;
       const { data, error } = await client.from("academy_profiles").select("*, academy_line_accounts(id)").eq("user_id", user.id).eq("active",true).single();
       if (error) throw error;
-      return { id: data.user_id, username: data.username, displayName: data.display_name, role: data.role, skillLevel:data.skill_level, registrationComplete:Boolean(data.registration_completed_at), lineConnected: data.academy_line_accounts?.length > 0 };
+      return mapAcademyUser(data);
     },
     async listProfiles() {
-      const { data, error } = await assertClient().from("academy_profiles").select("user_id, username, display_name, role, skill_level, registration_completed_at, academy_line_accounts(id), details:academy_student_details(age,gender)").order("display_name");
+      const { data, error } = await assertClient().from("academy_profiles").select("user_id, username, display_name, role, roles, skill_level, registration_completed_at, academy_line_accounts(id), details:academy_student_details(age,gender)").eq("active",true).order("display_name");
       if (error) throw error;
-      return data.map((row) => ({ id: row.user_id, username: row.username, displayName: row.display_name, role: row.role, skillLevel:row.skill_level, registrationComplete:Boolean(row.registration_completed_at), age:row.details?.age, gender:row.details?.gender, lineConnected: row.academy_line_accounts?.length > 0 }));
+      return data.map(mapAcademyUser);
     },
     async listSessions() {
       const { data, error } = await assertClient().from("academy_sessions").select(`
@@ -220,11 +248,10 @@ export function createAcademyRepository() {
       return { id: data.id, name: data.name, active: data.active, isDefault: data.is_default };
     },
     async createProfile(input) {
-      const { data, error } = await assertClient().functions.invoke("academy-username-auth", {
-        body: { action: "create_user", username: input.username, password: input.password, displayName: input.displayName, role: input.role },
-      });
-      if (error || !data?.userId) throw new Error(data?.error || "สร้างบัญชีไม่สำเร็จ");
-      return { id: data.userId, ...input, lineConnected: false };
+      const data=await invokeAcademy("academy-username-auth",{action:"create_user",...input},{authenticated:true});
+      if(!data?.userId)throw new Error("สร้างบัญชีไม่สำเร็จ");
+      const {password,...profile}=input;
+      return {id:data.userId,...profile,lineConnected:false};
     },
   };
 }

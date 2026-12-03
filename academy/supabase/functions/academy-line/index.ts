@@ -34,6 +34,8 @@ Deno.serve(async(request)=>{
    const {data:current,error:lookupError}=await admin.from("academy_line_accounts").select("line_user_id").eq("user_id",user.id).maybeSingle();
    if(lookupError)throw new Error("อ่านการเชื่อมบัญชีไม่สำเร็จ");
    if(current && current.line_user_id!==identity.lineUserId)throw new Error("บัญชีนี้เชื่อม LINE อื่นอยู่แล้ว กรุณาติดต่อแอดมิน");
+   const {data:profile,error:profileError}=await admin.from("academy_profiles").select("active").eq("user_id",user.id).maybeSingle();
+   if(profileError || !profile?.active)return json({error:"ไม่พบบัญชี Badminton Class ที่ใช้งานได้"},403);
    if(!current){const {error}=await admin.from("academy_line_accounts").insert({user_id:user.id,line_user_id:identity.lineUserId});if(error)throw new Error("LINE นี้อาจเชื่อมกับบัญชีอื่นแล้ว กรุณาติดต่อแอดมิน");}
    return json({ok:true});
   }catch(error){return json({error:error.message || "เข้าสู่ระบบ LINE ไม่สำเร็จ"},400);}

@@ -1,5 +1,12 @@
 # Release handoff — 24 October 2026
 
+## Class LINE, payment channels and roles — 4 December 2026
+
+- The live LINE relation is a one-to-one PostgREST object. Class now recognizes that shape and legacy arrays, waits for initial session lookup, supplies the current Auth token to protected Edge Functions, and accepts a separately verified same-channel access token when LINE's ID token is stale. Invalid credentials remain denied. Actual interactive LINE login needs a user's LINE account.
+- Added a full-width 52px slip button, Class payment channel settings and downloadable uploaded QR. The current transfer account is the default; no actual QR has been supplied. Saving bank details rejects stale revisions and prevents reusing the previous QR image when the destination changes.
+- Migration `20261203204545_academy_roles_and_payment_channels` implements additive Class role overrides, membership checks, and audit entries. Shared migration was applied with fingerprints of existing records unchanged. The matching standalone copy must not be applied to the shared project. The explicit grant for existing, LINE-linked `chotthanate` was applied separately, retaining student and adding admin. Legacy accounts inherit their original roles. Account menus use server-checked permissions.
+- Deployed the three Class Edge Functions. Verified 430 club tests, 47 Class tests, 85 isolated DB tests, both builds, mobile demo settings/role toggles and slip button dimensions. No real slip upload or live session creation was used for testing.
+
 ## Registration/account refinement — 4 December 2026
 
 - One-page personal/emergency registration: credentials deferred to top settings gear > บัญชี; first-name label; required date of birth with computed age; custom blood group; primary phone/relationship and optional second emergency contact. Existing names, credentials, contact names and history are preserved; no birthdates are invented for old records.

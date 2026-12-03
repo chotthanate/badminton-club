@@ -1,5 +1,9 @@
 export async function verifyLineIdentity(idToken, channelId, fetcher = fetch, accessToken = "") {
-  if (!idToken && accessToken && channelId) {
+  if(idToken){
+    try{return await verifyIdToken(idToken,channelId,fetcher);}
+    catch(error){if(!accessToken)throw error;}
+  }
+  if (accessToken && channelId) {
     const verify = new URL("https://api.line.me/oauth2/v2.1/verify"); verify.searchParams.set("access_token", accessToken);
     const result = await fetcher(verify.href, { signal:AbortSignal.timeout(5000) });
     if (!result.ok) throw new Error("ยืนยันบัญชี LINE ไม่สำเร็จ");
@@ -11,7 +15,10 @@ export async function verifyLineIdentity(idToken, channelId, fetcher = fetch, ac
     if (!/^U[a-f0-9]{32}$/.test(profile.userId || "")) throw new Error("บัญชี LINE ไม่ถูกต้อง");
     return {lineUserId:profile.userId,displayName:String(profile.displayName || "นักเรียน").slice(0,100)};
   }
-  if (!idToken || !channelId) throw new Error("ยังไม่ได้ตั้งค่า LINE Login หรือไม่ได้รับข้อมูลยืนยันตัวตน");
+  throw new Error("ไม่ได้รับข้อมูลยืนยันตัวตน LINE กรุณาเปิดจากการ์ดเรียนใหม่");
+}
+async function verifyIdToken(idToken,channelId,fetcher){
+  if (!channelId) throw new Error("ยังไม่ได้ตั้งค่า LINE Login หรือไม่ได้รับข้อมูลยืนยันตัวตน");
   const response = await fetcher("https://api.line.me/oauth2/v2.1/verify", { method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:new URLSearchParams({id_token:idToken,client_id:channelId}), signal:AbortSignal.timeout(5000) });
   if (!response.ok) throw new Error("ยืนยันบัญชี LINE ไม่สำเร็จ กรุณาเข้าสู่ระบบใหม่");
   const claims = await response.json();
@@ -43,7 +50,7 @@ export async function lineSignIn(admin, identity) {
   const {data:profile,error:profileError}=await admin.from("academy_profiles").select("user_id,internal_email,active").eq("user_id",userId).single();
   if(profileError || !profile?.active) throw new Error("บัญชีนี้ยังไม่พร้อมใช้งาน กรุณาติดต่อแอดมิน");
   const {data:link,error:linkError}=await admin.auth.admin.generateLink({type:"magiclink",email:profile.internal_email});
-  if(linkError || link?.user?.id !== userId || link?.properties?.verification_type !== "magiclink") throw new Error("สร้างการเข้าสู่ระบบไม่สำเร็จ");
+  if(linkError || link?.user?.id !== userId || link?.properties?.verification_type !== "magiclink" || !link?.properties?.hashed_token) throw new Error("สร้างการเข้าสู่ระบบไม่สำเร็จ");
   // Exchange this one-use credential from the browser, so Auth rate limits use
   // the student's connection rather than one shared Edge Function IP.
   return {token_hash:link.properties.hashed_token,user_id:userId};

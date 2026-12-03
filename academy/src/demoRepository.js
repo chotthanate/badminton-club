@@ -1,3 +1,4 @@
+import {defaultPaymentChannel} from "./paymentChannel.js";
 import { demoInvoices, demoProducts, demoProfiles, demoSessions, demoVenues } from "./demoData.js";
 
 const clone = (value) => structuredClone(value);
@@ -10,6 +11,7 @@ export function createDemoRepository() {
   let venues = clone(demoVenues);
   let feedback=[]; let fund=[];
 
+  let demoPaymentChannel={...defaultPaymentChannel};
   return {
     async getStudentDetails(id){return {age:25,gender:"ไม่ระบุ",full_name:"ข้อมูลตัวอย่าง"};},
     async listFeedback(){return clone(feedback);},
@@ -113,6 +115,9 @@ export function createDemoRepository() {
       if (!invoice || invoice.status !== "unpaid") throw new Error("รายการนี้รับเงินไม่ได้");
       invoices = invoices.map((entry) => entry.id === invoiceId ? { ...entry, status: "paid", paidAt: new Date().toISOString() } : entry);
     },
+    async getPaymentChannel(){return {...demoPaymentChannel};},
+    async savePaymentChannel(channel){demoPaymentChannel={...channel,updated_at:new Date().toISOString()};return {...demoPaymentChannel};},
+    async updateAccountRoles(account){profiles=profiles.map((profile)=>profile.id===account.id?{...profile,...account}:profile);},
     async saveAccount() {return {ok:true};},
     async saveRegistration() {return {ok:true};},
     async createProfile(input) {

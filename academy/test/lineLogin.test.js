@@ -41,3 +41,13 @@ test("legacy LIFF profile tokens are accepted only after checking channel and ex
  assert.equal(calls.length,2);
  await assert.rejects(verifyLineIdentity("","123",async()=>({ok:true,json:async()=>({client_id:"attacker",expires_in:60})}),"access"));
 });
+
+test("an expired LINE ID token can recover with a separately verified access token",async()=>{
+ const fetcher=async(url,options)=>{
+  if(options.method==="POST")return {ok:false};
+  if(url.includes("/verify"))return {ok:true,json:async()=>({client_id:"123",expires_in:60})};
+  return {ok:true,json:async()=>({userId:identity.lineUserId,displayName:identity.displayName})};
+ };
+ assert.deepEqual(await verifyLineIdentity("expired","123",fetcher,"access"),identity);
+ await assert.rejects(verifyLineIdentity("expired","different-channel",fetcher,"access"));
+});

@@ -9,7 +9,9 @@ Deno.serve(async(request)=>{
   const authorization=request.headers.get("Authorization") || "";
   const url=Deno.env.get("SUPABASE_URL")!;
   const client=createClient(url,Deno.env.get("SUPABASE_ANON_KEY")!,{global:{headers:{Authorization:authorization}},auth:{persistSession:false}});
-  const {data:{user},error}=await client.auth.getUser();
+  const token=/^Bearer (\S+)$/i.exec(authorization)?.[1];
+  if(!token)return json({error:"กรุณาเข้าสู่ระบบ"},401);
+  const {data:{user},error}=await client.auth.getUser(token);
   if(error || !user)return json({error:"กรุณาเข้าสู่ระบบ"},401);
   const {data:profile}=await client.from("academy_profiles").select("role,internal_email,username").eq("user_id",user.id).eq("active",true).single();
   if(!profile)return json({error:"ไม่พบบัญชี"},403);

@@ -33,7 +33,7 @@ Deno.serve(async (request) => {
 
     if (action === "sign_in") {
       const { data: profile } = await admin.from("academy_profiles")
-        .select("user_id, internal_email").ilike("username", username).eq("active", true).maybeSingle();
+        .select("user_id, internal_email").eq("username", username).eq("active", true).maybeSingle();
       if (!profile) return json({ error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }, 401);
       let authPassword=password;
       if(profile.internal_email.endsWith('@academy.invalid')){
@@ -51,8 +51,8 @@ Deno.serve(async (request) => {
     const token = authHeader.replace(/^Bearer\s+/i, "");
     const { data: { user } } = await admin.auth.getUser(token);
     if (!user) return json({ error: "กรุณาเข้าสู่ระบบ" }, 401);
-    const { data: caller } = await admin.from("academy_profiles").select("role").eq("user_id", user.id).eq("active",true).maybeSingle();
-    if (caller?.role !== "admin") return json({ error: "ไม่มีสิทธิ์ดำเนินการ" }, 403);
+    const { data: caller } = await admin.from("academy_profiles").select("role,roles").eq("user_id", user.id).eq("active",true).maybeSingle();
+    if (!(caller?.roles || [caller?.role]).includes("admin")) return json({ error: "ไม่มีสิทธิ์ดำเนินการ" }, 403);
 
     if (action === "create_user") {
       const role = String(body.role || "student");

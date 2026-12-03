@@ -1044,5 +1044,40 @@ await check("Class registration needs no account password, preserves username an
  assert.equal(await value('select role as value from public.academy_profiles where user_id=auth.uid()'),'student');
  await db.exec('reset role');
 });
+await check("Class roles combine student and teacher access, and only an admin can change them or payment details",async()=>{
+ const student='10000000-0000-0000-0000-000000000071';
+ const teacher='10000000-0000-0000-0000-000000000072';
+ await db.exec('grant usage on schema auth to authenticated');
+ for(const id of [student,teacher])await db.query("insert into auth.users(id) values($1)",[id]);
+ for(const [id,role] of [[owner,'admin'],[student,'student'],[teacher,'teacher']])await db.query("insert into public.academy_profiles(user_id,username,internal_email,display_name,role,registration_completed_at) values($1::uuid,$1::text,$1::text||'@academy.invalid','Fixture',$2,now())",[id,role]);
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+ const session=await value("insert into public.academy_sessions(session_date,starts_at,ends_at,status,created_by) values(current_date+1,now()+interval '1 day',now()+interval '1 day 2 hours','open',$1) returning id as value",[owner]);
+ await db.exec('set local role authenticated');
+ await db.query("select public.academy_update_account_roles($1,'Fixture',array['student','teacher','admin'])",[student]);
+ await db.query("insert into public.academy_session_teachers(session_id,teacher_id) values($1,$2)",[session,student]);
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[student]);
+ assert.equal(await value("select academy_private.academy_has_role('student') as value"),true);
+ assert.equal(await value("select academy_private.academy_is_admin() as value"),true);
+ await db.query("insert into public.academy_registrations(session_id,student_id) values($1,$2)",[session,student]);
+ await db.query("select public.academy_check_in_teacher($1)",[session]);
+ const qr='data:image/png;base64,aW1hZ2U=';
+ const saved=await value("select (public.academy_save_payment_channel('Fixture bank','1234567890','Fixture', $1,null)).updated_at::text as value",[qr]);
+ assert.equal(await value("select qr_image as value from public.academy_payment_channels"),qr);
+ await db.exec('savepoint reject_stale');await assert.rejects(db.query("select public.academy_save_payment_channel('New bank','1234567890','Fixture',$1,$2::timestamptz)",[qr,saved]),/QR/);await db.exec('rollback to reject_stale');
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[teacher]);
+ for(const operation of [
+  ()=>db.query("select public.academy_update_account_roles($1,'Fixture',array['admin'])",[teacher]),
+  ()=>db.query("select public.academy_save_payment_channel('New bank','1234567890','Fixture',null,$1::timestamptz)",[saved])
+ ]){
+  await db.exec('savepoint unauthorized_class_settings');await assert.rejects(operation(),/not authorized/);await db.exec('rollback to unauthorized_class_settings');
+ }
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+ await db.query("select public.academy_update_account_roles($1,'Fixture',array['student'])",[student]);
+ assert.equal(await value('select count(*)::int as value from public.academy_session_teachers where teacher_id=$1',[student]),1);
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[student]);
+ assert.equal(await value("select academy_private.academy_is_admin() as value"),false);
+ await db.exec('savepoint revoked_teacher');await assert.rejects(db.query("select public.academy_check_in_teacher($1)",[session]),/not assigned/);await db.exec('rollback to revoked_teacher');
+ await db.exec('reset role');
+});
 console.log(`Database behavioral checks: ${passed} passed`);
 await db.close();
