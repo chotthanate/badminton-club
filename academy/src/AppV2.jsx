@@ -62,16 +62,53 @@ export default function AppV2() {
   const roles=user.roles || [user.role];
   const currentRole=roles.includes(viewRole)?viewRole:user.role;
   const activeUser={...user,role:currentRole};
-  if (!isDemo && currentRole === "student" && !user.registrationComplete) return <StudentRegistration user={user} repository={repository} onSaved={async()=>setUser(await repository.getCurrentUser())}/>;
+  const needsRegistration = !isDemo && currentRole === "student" && !user.registrationComplete;
+  const registration = needsRegistration && (
+    <StudentRegistration user={user} repository={repository} onSaved={async () => setUser(await repository.getCurrentUser())}/>
+  );
+  if (needsRegistration && roles.length === 1) return registration;
   const nav = NAV[currentRole] || NAV.student;
   const activeTab = tab === "settings" ? "settings" : nav.some(([key]) => key === tab) ? tab : nav[0][0];
   const notify = (message) => { setNotice(message); window.setTimeout(() => setNotice(""), 3200); };
-  const switchRole = async (role) => { const next = await repository.getCurrentUser(role); setUser(next); setTab(NAV[role][0][0]); };
+  const switchRole = async (role) => {
+    if (isDemo) setUser(await repository.getCurrentUser(role));
+    else if (roles.includes(role)) setViewRole(role);
+    else return;
+    setTab(NAV[role][0][0]);
+  };
+  const availableRoles = isDemo ? Object.keys(NAV) : roles;
+  const linkLine = async () => {
+    try {
+      const result = await linkCurrentLineAccount();
+      if (!result.redirecting) setUser(await repository.getCurrentUser());
+    } catch (caught) {
+      notify(caught.message);
+    }
+  };
   return <div className="academy-shell">
-    <header className="topbar"><div><span className="eyebrow">HEADSHOT</span><h1>Badminton Class</h1></div><div className="top-actions">{isDemo && <select value={user.role} onChange={(event) => switchRole(event.target.value)} aria-label="บทบาททดลอง"><option value="admin">แอดมิน</option><option value="teacher">ครู</option><option value="student">นักเรียน</option></select>}{!isDemo && roles.length>1 && <select aria-label="สลับบทบาท" value={currentRole} onChange={(event)=>{const next=event.target.value;setViewRole(next);setTab(NAV[next][0][0]);}}>{roles.map((role)=><option key={role} value={role}>{ROLE_LABELS[role]}</option>)}</select>}<span className="user-chip">{user.displayName}</span><button className="icon-button" aria-label="ตั้งค่า" onClick={()=>setTab("settings")}><Settings/></button>{!isDemo&&!user.lineConnected&&<button className="small" onClick={async()=>{try{const result=await linkCurrentLineAccount();if(!result.redirecting)setUser(await repository.getCurrentUser());}catch(caught){setNotice(caught.message);}}}>เชื่อม LINE</button>}{!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => academySupabase.auth.signOut({scope:"local"}).then(() => setUser(null))}><LogOut/></button>}</div></header>
+    <header className="topbar">
+      <div><span className="eyebrow">HEADSHOT</span><h1>Badminton Class</h1></div>
+      <div className="top-actions">
+        <span className="user-chip">{user.displayName}</span>
+        {availableRoles.length > 1 && (
+          <label className="class-role-picker">
+            <span>{isDemo ? "บทบาททดลอง" : "ใช้งานในฐานะ"}</span>
+            <select value={currentRole} onChange={(event) => void switchRole(event.target.value)}>
+              {availableRoles.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+            </select>
+            <ChevronDown aria-hidden="true"/>
+          </label>
+        )}
+        {!needsRegistration && <button className="icon-button" aria-label="ตั้งค่า" onClick={() => setTab("settings")}><Settings/></button>}
+        {!isDemo && !user.lineConnected && <button className="small" onClick={linkLine}>เชื่อม LINE</button>}
+        {!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => academySupabase.auth.signOut({scope:"local"}).then(() => setUser(null))}><LogOut/></button>}
+      </div>
+    </header>
     {isDemo && <div className="demo-banner">โหมดตัวอย่าง · ไม่แตะข้อมูลชมรมและข้อมูลจริง</div>}
-    <main><AcademyPage key={currentRole} tab={activeTab} user={activeUser} notify={notify} onAccountSaved={async()=>{if(!isDemo)setUser(await repository.getCurrentUser());}}/></main>
-    <nav className="bottom-nav detailed-nav" style={{gridTemplateColumns:`repeat(${nav.length}, minmax(0,1fr))`}}>{nav.map(([key, label, Icon]) => <button key={key} className={activeTab === key ? "active" : ""} onClick={() => setTab(key)}><Icon/><span>{label}</span></button>)}</nav>
+    {needsRegistration ? registration : <>
+      <main><AcademyPage key={currentRole} tab={activeTab} user={activeUser} notify={notify} onAccountSaved={async()=>{if(!isDemo)setUser(await repository.getCurrentUser());}}/></main>
+      <nav className="bottom-nav detailed-nav" style={{gridTemplateColumns:`repeat(${nav.length}, minmax(0,1fr))`}}>{nav.map(([key, label, Icon]) => <button key={key} className={activeTab === key ? "active" : ""} onClick={() => setTab(key)}><Icon/><span>{label}</span></button>)}</nav>
+    </>}
     {notice && <div className="toast"><Check/> {notice}</div>}
   </div>;
 }

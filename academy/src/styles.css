@@ -384,3 +384,41 @@ textarea:focus { border-color: #52a88d; box-shadow: 0 0 0 3px rgba(44,145,113,.1
 .academy-qr button,.qr-file-label input {min-height:44px;}
 .payment-box .class-slip-upload {min-height:52px;width:100%;border:1px solid var(--green);background:#fff;color:var(--green-dark);border-radius:12px;font-size:16px;font-weight:700;}
 .class-slip-filename {overflow-wrap:anywhere;}
+
+.class-role-picker {
+  position: relative;
+  display: grid;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--green-dark);
+}
+.class-role-picker > span {
+  position: absolute;
+  top: 6px;
+  left: 11px;
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+}
+.top-actions .class-role-picker > select {
+  appearance: none;
+  min-width: 108px;
+  max-width: none;
+  height: 46px;
+  padding: 15px 30px 1px 10px;
+  border: 1px solid #b6d9ca;
+  border-radius: 12px;
+  background: var(--green-soft);
+  color: var(--green-dark);
+  font-size: 16px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.class-role-picker > svg {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
