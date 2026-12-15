@@ -1,3 +1,4 @@
+import { buildSessionSchedule } from "./sessionSchedule.js";
 import { saveAcademyAccount } from "./accountSave.js";
 import { prepareSlipFile } from "./slipFile.js";
 import {defaultPaymentChannel} from "./paymentChannel.js";
@@ -156,18 +157,26 @@ export function createAcademyRepository() {
     },
     async createSession(input) {
       const client = assertClient();
-      const startsAt = `${input.date}T${input.startTime}:00+07:00`;
-      const endsAt = `${input.date}T${input.endTime}:00+07:00`;
+      const {startsAt,endsAt}=buildSessionSchedule(input);
+      const {data:auth,error:authError}=await client.auth.getUser();
+      if(authError || !auth?.user){
+        if(!authError || authError.name==="AuthSessionMissingError" || authError.code==="session_not_found" || authError.status===401 || authError.status===403){
+          throw Object.assign(new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่"),{code:"CLASS_SESSION_EXPIRED"});
+        }
+        throw new Error("ตรวจการเข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
+      }
       const { data, error } = await client.from("academy_sessions").insert({
         session_date: input.date, starts_at: startsAt, ends_at: endsAt, venue_id: input.venueId, venue: input.venue,
         service_fee_satang: input.serviceFeeSatang, court_cost_satang: input.courtCostSatang, status: "open",
       }).select().single();
-      if (error) throw error;
+      if(error?.code==="42501")throw new Error("บัญชีนี้ไม่มีสิทธิเปิดคลาส กรุณาตรวจบทบาทแอดมินแล้วลองใหม่");
+      if(error)throw error;
+      let teacherAssignmentFailed=false;
       if (input.teacherId) {
         const { error: teacherError } = await client.from("academy_session_teachers").insert({ session_id: data.id, teacher_id: input.teacherId });
-        if (teacherError) throw teacherError;
+        teacherAssignmentFailed=Boolean(teacherError);
       }
-      return mapSession({ ...data, registrations: [], purchases: [], lesson_topics: [] });
+      return {...mapSession({ ...data, registrations: [], purchases: [], lesson_topics: [] }),teacherAssignmentFailed};
     },
     async updateSessionCosts(sessionId, input) {
       const { error } = await assertClient().rpc("academy_update_current_session_costs", {
