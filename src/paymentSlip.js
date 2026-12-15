@@ -242,7 +242,7 @@ export function normalizeSlipReference(value) {
   return normalized.length >= 6 && normalized.length <= 50 ? normalized : null;
 }
 
-export async function recognizeSlip(file, onProgress = () => {}, expectedAmount = null) {
+export async function recognizeSlip(file, onProgress = () => {}, expectedAmount = null, readRecipient = classifySlipRecipient) {
   const progress = createSlipProgressReporter(onProgress);
   progress.stage(1, 5);
   const optimized = await optimizeSlipImage(file);
@@ -263,7 +263,7 @@ export async function recognizeSlip(file, onProgress = () => {}, expectedAmount 
     parsed = parseSlipText(text, expectedAmount);
     // Missing amount/date have their own small crops. Re-reading the large
     // image for either detail makes the wait much longer on phones.
-    const needsRetry = parsed.reference === null || classifySlipRecipient(text) === "unclear";
+    const needsRetry = parsed.reference === null || readRecipient(text) === "unclear";
     if (needsRetry && optimized.retryBlob) {
       progress.stage(65, 78);
       const retryResult = await worker.recognize(optimized.retryBlob);
