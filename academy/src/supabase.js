@@ -62,11 +62,48 @@ async function performLineSignIn() {
   if (!tokens) return { redirecting: true };
   const data=await invokeAcademy("academy-line",{action:"sign_in",...tokens});
   if (!data?.login?.token_hash) throw new Error(data?.error || "เข้าสู่ระบบ LINE ไม่สำเร็จ");
-  const { data:verified, error:sessionError } = await academySupabase.auth.verifyOtp({token_hash:data.login.token_hash,type:"magiclink"});
-  if (sessionError) throw new Error(sessionError.status===429 ? "มีการเข้าสู่ระบบพร้อมกันจำนวนมาก กรุณารอสักครู่แล้วลองใหม่" : "ยืนยันการเข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
-  if (verified.user?.id !== data.login.user_id) { await academySupabase.auth.signOut({scope:"local"}); throw new Error("ข้อมูลบัญชีไม่ตรงกัน กรุณาเข้าสู่ระบบใหม่"); }
+  await acceptLineSession(data.login);
+  try{localStorage.removeItem("academy:line:signed-out");}catch{}
   clearAcademyLogin(window.sessionStorage);
-  return { ok: true };
+  return { ok:true };
+}
+
+async function acceptLineSession(login){
+  const {data,error}=await academySupabase.auth.verifyOtp({token_hash:login.token_hash,type:"magiclink"});
+  if(error)throw new Error(error.status===429?"มีการเข้าสู่ระบบพร้อมกันจำนวนมาก กรุณารอสักครู่แล้วลองใหม่":"ยืนยันการเข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
+  if(data.user?.id!==login.user_id){
+    await academySupabase.auth.signOut({scope:"local"});
+    throw new Error("ข้อมูลบัญชีไม่ตรงกัน กรุณาเข้าสู่ระบบใหม่");
+  }
+}
+
+let pendingResume;
+export function resumeLinkedLineAccount(){
+  pendingResume ??= resumeLineSession().finally(()=>{pendingResume=null;});
+  return pendingResume;
+}
+
+async function resumeLineSession(){
+  const liff=window.liff;
+  const liffId=import.meta.env.VITE_ACADEMY_LINE_LIFF_ID;
+  if(!liff || !liffId || !academySupabase)return false;
+  try{
+    if(localStorage.getItem("academy:line:signed-out") || sessionStorage.getItem("academy:line:signin"))return false;
+  }catch{return false;}
+  await liff.init({liffId});
+  if(!liff.isLoggedIn())return false;
+  const idToken=liff.getIDToken(), lineAccessToken=liff.getAccessToken();
+  if(!idToken && !lineAccessToken)return false;
+  const result=await invokeAcademy("academy-line",{action:"resume",idToken,lineAccessToken});
+  if(!result?.login?.token_hash)return false;
+  await acceptLineSession(result.login);
+  return true;
+}
+
+export async function signOutAcademy(){
+  try{localStorage.setItem("academy:line:signed-out","1");}catch{}
+  const {error}=await academySupabase.auth.signOut({scope:"local"});
+  if(error)throw error;
 }
 
 let pendingLink = null;

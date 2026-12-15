@@ -24,10 +24,10 @@ Deno.serve(async(request)=>{
  const rawBody=await request.text();let body:any;
  try{body=JSON.parse(rawBody);}catch{return json({error:"Invalid JSON"},400);}
  const admin=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
- if(["sign_in","link"].includes(body.action)){
+ if(["sign_in","resume","link"].includes(body.action)){
   try{
    const identity=await verifyLineIdentity(String(body.idToken || ""),Deno.env.get("LINE_LOGIN_CHANNEL_ID") || "", fetch, String(body.lineAccessToken || ""));
-   if(body.action==="sign_in")return json({login:await lineSignIn(admin,identity)});
+   if(body.action==="sign_in" || body.action==="resume")return json({login:await lineSignIn(admin,identity,{allowCreate:body.action==="sign_in"})});
    const token=(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i,"");
    const {data:{user},error:authError}=await admin.auth.getUser(token);
    if(authError || !user)return json({error:"กรุณาเข้าสู่ระบบ"},401);

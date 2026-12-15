@@ -26,10 +26,11 @@ async function verifyIdToken(idToken,channelId,fetcher){
   return {lineUserId:claims.sub,displayName:String(claims.name || "นักเรียน").slice(0,100)};
 }
 
-export async function lineSignIn(admin, identity) {
+export async function lineSignIn(admin, identity, { allowCreate = true } = {}) {
   const {data:account,error:lookupError}=await admin.from("academy_line_accounts").select("user_id").eq("line_user_id",identity.lineUserId).maybeSingle();
   if(lookupError) throw new Error("อ่านบัญชีนักเรียนไม่สำเร็จ");
   let userId=account?.user_id;
+  if(!userId && !allowCreate) return null;
   if(!userId) {
     const username=`line_${identity.lineUserId.slice(1)}`;
     const email=`${username}@academy.invalid`;

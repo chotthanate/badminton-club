@@ -78,12 +78,19 @@ export function createAcademyRepository() {
       return data || {...defaultPaymentChannel};
     },
     async savePaymentChannel(channel,revision){
-      const {data,error}=await assertClient().rpc("academy_save_payment_channel",{
+      const client=assertClient();
+      const {data:auth,error:authError}=await client.auth.getUser();
+      if(authError || !auth?.user)throw new Error("กรุณาเข้าสู่ระบบอีกครั้งก่อนบันทึกช่องทางชำระเงิน");
+      const {data,error}=await client.rpc("academy_save_payment_channel",{
         p_bank_name:channel.bank_name,p_account_number:channel.account_number,p_account_name:channel.account_name,
         p_qr_image:channel.qr_image,p_expected_updated_at:revision,
       });
       if(error)throw error;
-      return data;
+      const {data:confirmed,error:readError}=await client.from("academy_payment_channels").select("*").eq("id",true).single();
+      if(readError || !confirmed?.updated_at || confirmed.updated_at!==data?.updated_at){
+        throw new Error("ยืนยันข้อมูลที่บันทึกบนเซิร์ฟเวอร์ไม่ได้ กรุณาโหลดข้อมูลล่าสุดก่อนลองอีกครั้ง");
+      }
+      return confirmed;
     },
     async updateAccountRoles(account){
       const {error}=await assertClient().rpc("academy_update_account_roles",{p_user_id:account.id,p_display_name:account.displayName,p_roles:account.roles});

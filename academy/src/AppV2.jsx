@@ -15,7 +15,7 @@ import { BookOpen, CalendarDays, Check, ChevronDown, ChevronUp, CreditCard, Grad
 import { createAcademyRepository } from "./academyRepository.js";
 import { buildBillingPreview, formatBaht, validateScore } from "./billing.js";
 import { createDemoRepository } from "./demoRepository.js";
-import { academySupabase, isAcademySupabaseConfigured, linkCurrentLineAccount, signInWithLine, signInWithUsername } from "./supabase.js";
+import { academySupabase, isAcademySupabaseConfigured, linkCurrentLineAccount, resumeLinkedLineAccount, signOutAcademy, signInWithLine, signInWithUsername } from "./supabase.js";
 
 const entryParams = resolveAcademyEntry(window.location.search,window.location.hash,()=>window.sessionStorage);
 const DEFAULT_VENUE = "สนามแบดมินตันเขาน้อย (สนามใหม่)";
@@ -55,7 +55,11 @@ export default function AppV2() {
   const [loginNotice,setLoginNotice]=useState("");
   useEffect(() => {
     document.title="Badminton Class";
-    (async()=>{try{const current=isDemo?await repository.getCurrentUser("admin"):await repository.getCurrentUser();setUser(current);
+    (async()=>{try{let current=isDemo?await repository.getCurrentUser("admin"):await repository.getCurrentUser().catch(()=>null);
+      if(!current && !isDemo && entryParams.get("app")==="academy" && await resumeLinkedLineAccount().catch(()=>false)){
+        current=await repository.getCurrentUser();
+      }
+      setUser(current);
       if(current&&!isDemo&&sessionStorage.getItem("academy:line:link")==="1"){try{const result=await linkCurrentLineAccount();if(!result.redirecting)setUser(await repository.getCurrentUser());}catch(caught){setNotice(caught.message);}}
     }catch{setUser(null);}finally{setStarting(false);}})();
   }, []);
@@ -117,7 +121,7 @@ export default function AppV2() {
         )}
         {!needsRegistration && <button className="icon-button" aria-label="ตั้งค่า" onClick={() => setTab("settings")}><Settings/></button>}
         {!isDemo && !user.lineConnected && <button className="small" onClick={linkLine}>เชื่อม LINE</button>}
-        {!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => academySupabase.auth.signOut({scope:"local"}).then(() => setUser(null))}><LogOut/></button>}
+        {!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => signOutAcademy().then(() => setUser(null)).catch((error)=>notify(error.message))}><LogOut/></button>}
       </div>
     </header>
     {isDemo && <div className="demo-banner">โหมดตัวอย่าง · ไม่แตะข้อมูลชมรมและข้อมูลจริง</div>}
@@ -158,7 +162,7 @@ export function Login({ onLogin, notice }) {
     finally { setBusy(false); }
   };
   useEffect(() => { if (sessionStorage.getItem("academy:line:signin") === "1") void loginLine(); }, []);
-  return <main className="login-page"><section className="login-card"><GraduationCap/><p className="eyebrow">HEADSHOT</p><h1>Badminton Class</h1><p>ลงชื่อเรียน ดูคะแนน และชำระค่าเรียน</p>{notice&&<p role="status">{notice}</p>}<button type="button" className="primary academy-line-login" disabled={busy} onClick={loginLine}>{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบด้วย LINE"}</button><small>ครั้งแรกระบบจะสร้างบัญชีนักเรียนให้จาก LINE ของคุณ</small>{error && <p className="error-text" role="alert">{error}</p>}<details className="login-alternative"><summary>มีบัญชี Username เดิม / สำหรับครูและแอดมิน</summary><form onSubmit={submit}><label>Username<input autoComplete="username" value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value })} required/></label><label>Password<input autoComplete="current-password" type="password" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label><button className="primary" disabled={busy}>เข้าสู่ระบบบัญชีเดิม</button></form><small>หากมีบัญชีเดิม ให้เข้าบัญชีเดิมแล้วกดเชื่อม LINE เพื่อเก็บประวัติไว้ในบัญชีเดียวกัน</small></details></section></main>;
+  return <main className="login-page"><section className="login-card"><GraduationCap/><p className="eyebrow">HEADSHOT</p><h1>Badminton Class</h1>{notice&&<p role="status">{notice}</p>}<button type="button" className="primary academy-line-login" disabled={busy} onClick={loginLine}>{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบด้วย LINE"}</button>{error && <p className="error-text" role="alert">{error}</p>}<details className="login-alternative"><summary>Login ด้วย ID / Password</summary><form onSubmit={submit}><label>Username<input autoComplete="username" value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value })} required/></label><label>Password<input autoComplete="current-password" type="password" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label><button className="primary" disabled={busy}>เข้าสู่ระบบบัญชีเดิม</button></form><small>หากมีบัญชีเดิม ให้เข้าบัญชีเดิมแล้วกดเชื่อม LINE เพื่อเก็บประวัติไว้ในบัญชีเดียวกัน</small></details></section></main>;
 }
 
 function Dashboard({ sessions, paymentOptions }) {
@@ -235,14 +239,53 @@ function StudentProfile({sessions,invoices,user,feedback,reload,paymentOptions})
 }
 
 function StudentSignup({session,user,onDone}) {
- const registration=session.registrations.find((entry)=>entry.studentId===user.id&&entry.status==='registered');
- const [arrival,setArrival]=useState(registration?.arrivalTime||session.startTime);const [busy,setBusy]=useState(false);const [error,setError]=useState('');
- useEffect(()=>{setArrival(registration?.arrivalTime||session.startTime);setError('');},[session.id]);
- const points=(time)=>{const [h,m]=time.split(':').map(Number);return h*60+m;};let end=points(session.endTime);const start=points(session.startTime);if(end<start)end+=1440;
- const options=[];for(let minute=start;minute<end;minute+=15)options.push(`${String(Math.floor(minute/60)%24).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`);
- const closed=!isDemo&&Date.now()>=new Date(`${session.date}T${session.startTime}:00+07:00`).getTime();
- const act=async()=>{if(busy||closed)return;if(registration&&!window.confirm(`ยืนยันยกเลิกการลงชื่อคลาสวันที่ ${formatDate(session.date)} ใช่ไหม?`))return;setBusy(true);setError('');try{if(registration)await repository.cancelRegistration(session.id,user.id);else await repository.register(session.id,user,arrival);await onDone();}catch(caught){setError(caught.message);}finally{setBusy(false);}};
- return <div className="student-signup"><label>เวลาที่มาเรียน<select value={arrival} disabled={Boolean(registration)||busy||closed} onChange={(e)=>setArrival(e.target.value)}>{options.map((time)=><option key={time}>{time}</option>)}</select></label><button disabled={busy || closed || session.status!=='open'} className={registration?'signup-action registered':'signup-action'} onClick={act}>{busy?'กำลังบันทึก…':closed?'ปิดลงชื่อแล้ว':registration?'ยกเลิกการลงชื่อ':'ลงชื่อเรียน'}</button>{error&&<p className="error-text">{error}</p>}</div>;
+  const registration=session.registrations.find((entry)=>entry.studentId===user.id && entry.status==="registered");
+  const [choosing,setChoosing]=useState(false);
+  const [arrival,setArrival]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const saving=useRef(false);
+  useEffect(()=>{setChoosing(false);setArrival("");setError("");},[session.id]);
+  const points=(time)=>{const [hour,minute]=time.split(":").map(Number);return hour*60+minute;};
+  const start=points(session.startTime);
+  const finish=points(session.endTime);
+  const end=finish<start?finish+1440:finish;
+  const options=[];
+  for(let minute=start;minute<end;minute+=15){
+    options.push(String(Math.floor(minute/60)%24).padStart(2,"0")+":"+String(minute%60).padStart(2,"0"));
+  }
+  const closed=session.status!=="open" || (!isDemo && Date.now()>=Date.parse(session.date+"T"+session.startTime+":00+07:00"));
+  const save=async(event)=>{
+    event?.preventDefault();
+    if(saving.current || closed || (!registration && !options.includes(arrival)))return;
+    if(registration && !window.confirm(`ยืนยันยกเลิกการลงชื่อคลาสวันที่ ${formatDate(session.date)} ใช่ไหม?`))return;
+    saving.current=true;setBusy(true);setError("");
+    try{
+      if(registration)await repository.cancelRegistration(session.id,user.id);
+      else await repository.register(session.id,user,arrival);
+      setChoosing(false);
+      await onDone();
+    }catch(caught){setError(caught.message);}
+    finally{saving.current=false;setBusy(false);}
+  };
+  return <div className="student-signup">
+    {registration?.arrivalTime && <span>เวลาที่มาเรียน {registration.arrivalTime} น.</span>}
+    <button disabled={closed||busy} className={registration?"signup-action registered":"signup-action"} onClick={()=>{
+      if(registration)void save();
+      else {setArrival("");setError("");setChoosing(true);}
+    }}>{closed?"ปิดลงชื่อแล้ว":registration?"ยกเลิกการลงชื่อ":"ลงชื่อเรียน"}</button>
+    {!choosing && error && <p className="error-text" role="alert">{error}</p>}
+    {choosing && <Modal title="เลือกเวลาที่จะมาเรียน" eyebrow={formatDate(session.date)} onClose={()=>{if(!saving.current)setChoosing(false);}}>
+      <form onSubmit={save}>
+        <label>เวลาที่มาเรียน<select required value={arrival} disabled={busy} onChange={(event)=>setArrival(event.target.value)}>
+          <option value="">เลือกเวลา</option>
+          {options.map((time)=><option key={time}>{time}</option>)}
+        </select></label>
+        {error && <p className="error-text" role="alert">{error}</p>}
+        <button className="primary full" disabled={!arrival||busy}>{busy?"กำลังบันทึก…":"ยืนยันลงชื่อเรียน"}</button>
+      </form>
+    </Modal>}
+  </div>;
 }
 
 function WalkIn({ students, session, onAdd }) {

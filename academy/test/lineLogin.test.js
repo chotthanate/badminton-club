@@ -51,3 +51,12 @@ test("an expired LINE ID token can recover with a separately verified access tok
  assert.deepEqual(await verifyLineIdentity("expired","123",fetcher,"access"),identity);
  await assert.rejects(verifyLineIdentity("expired","different-channel",fetcher,"access"));
 });
+
+test("silent LINE resume uses a verified linked account and never provisions a new account",async()=>{
+ const linked=mock();
+ assert.equal((await lineSignIn(linked.admin,identity,{allowCreate:false})).user_id,"student");
+ const unlinked=mock({existing:false});
+ assert.equal(await lineSignIn(unlinked.admin,identity,{allowCreate:false}),null);
+ assert.deepEqual(unlinked.calls,[]);
+ assert.deepEqual(unlinked.writes,[]);
+});

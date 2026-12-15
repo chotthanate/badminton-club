@@ -12,7 +12,7 @@ export function PaymentChannelSettings({repository,notify,onBack}){
     setError("");
     try {
       const channel=await repository.getPaymentChannel();
-      setSaved(channel);setDraft(channel);
+      setSaved(channel);setDraft(channel.updated_at?channel:{...channel,bank_name:"",account_number:"",account_name:""});
     }catch(caught){setError(caught.message);}
   }
   useEffect(()=>{void load();},[repository]);
@@ -37,17 +37,19 @@ export function PaymentChannelSettings({repository,notify,onBack}){
   const staleQr=accountChanged && draft.qr_image && draft.qr_image===saved.qr_image;
   return <form className="card registration-form" onSubmit={submit}>
     <h2>ช่องทางชำระเงิน</h2>
-    {draft && <>
+    {saved && <p role="status">{saved.updated_at?"อ่านข้อมูลที่บันทึกจากระบบแล้ว":"ยังไม่มีช่องทางชำระเงินที่บันทึกในระบบ"}</p>}
+    {draft && <fieldset className="class-session-fields registration-form" disabled={busy}>
       <label>ธนาคาร<input required maxLength={100} value={draft.bank_name} onChange={(e)=>setDraft({...draft,bank_name:e.target.value})}/></label>
       <label>เลขบัญชี<input required inputMode="numeric" maxLength={30} value={draft.account_number} onChange={(e)=>setDraft({...draft,account_number:e.target.value})}/></label>
       <label>ชื่อบัญชี<input required maxLength={150} value={draft.account_name} onChange={(e)=>setDraft({...draft,account_name:e.target.value})}/></label>
       <label className="qr-file-label">รูป QR Code<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={chooseQr}/></label>
       {draft.qr_image && <div className="academy-qr"><img src={draft.qr_image} alt="ตัวอย่าง QR Code ชำระเงิน"/><button type="button" disabled={busy} onClick={()=>setDraft({...draft,qr_image:null})}>นำรูปออก</button></div>}
       {staleQr && <p role="alert" className="error-text">บัญชีเปลี่ยนแล้ว กรุณาเลือกรูป QR ใหม่หรือนำรูปเดิมออก</p>}
-    </>}
+    </fieldset>}
     {error&&<p role="alert" className="error-text">{error}</p>}
     <div className="registration-actions">
       <button type="button" disabled={busy} onClick={onBack}>กลับ</button>
+      {draft&&error&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm("โหลดข้อมูลจากระบบและทิ้งการแก้ไขที่ยังไม่บันทึก?"))void load();}}>โหลดข้อมูลล่าสุด</button>}
       {draft?<button className="primary" disabled={busy||Boolean(staleQr)}>{busy?"กำลังบันทึก…":"บันทึก"}</button>:error&&<button type="button" onClick={load}>โหลดอีกครั้ง</button>}
     </div>
   </form>;
