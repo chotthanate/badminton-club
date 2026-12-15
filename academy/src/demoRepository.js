@@ -118,7 +118,10 @@ export function createDemoRepository() {
     async getPaymentChannel(){return {...demoPaymentChannel};},
     async savePaymentChannel(channel){demoPaymentChannel={...channel,updated_at:new Date().toISOString()};return {...demoPaymentChannel};},
     async updateAccountRoles(account){profiles=profiles.map((profile)=>profile.id===account.id?{...profile,...account}:profile);},
-    async saveAccount() {return {ok:true};},
+    async saveAccount({userId,username}) {
+      profiles=profiles.map((profile)=>profile.id===userId?{...profile,username}:profile);
+      return {username,needsSignIn:false};
+    },
     async saveRegistration() {return {ok:true};},
     async createProfile(input) {
       const { password: _password, ...safeInput } = input;

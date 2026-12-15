@@ -51,6 +51,7 @@ export default function AppV2() {
   const [viewRole,setViewRole]=useState(entryParams.get("view")==="payments"||entryParams.has("session")?"student":null);
   const [tab, setTab] = useState(entryParams.get("view") === "payments" ? "payments" : "classes");
   const [notice, setNotice] = useState("");
+  const [loginNotice,setLoginNotice]=useState("");
   useEffect(() => {
     document.title="Badminton Class";
     (async()=>{try{const current=isDemo?await repository.getCurrentUser("admin"):await repository.getCurrentUser();setUser(current);
@@ -58,7 +59,7 @@ export default function AppV2() {
     }catch{setUser(null);}finally{setStarting(false);}})();
   }, []);
   if(starting)return <main className="loading-card">กำลังโหลดบัญชี…</main>;
-  if (!user) return <Login onLogin={setUser}/>;
+  if (!user) return <Login notice={loginNotice} onLogin={(account)=>{setLoginNotice("");setUser(account);}}/>;
   const roles=user.roles || [user.role];
   const currentRole=roles.includes(viewRole)?viewRole:user.role;
   const activeUser={...user,role:currentRole};
@@ -70,6 +71,17 @@ export default function AppV2() {
   const nav = NAV[currentRole] || NAV.student;
   const activeTab = tab === "settings" ? "settings" : nav.some(([key]) => key === tab) ? tab : nav[0][0];
   const notify = (message) => { setNotice(message); window.setTimeout(() => setNotice(""), 3200); };
+  const onAccountSaved=async(result)=>{
+    if(result?.needsSignIn){
+      setLoginNotice("บันทึกรหัสผ่านแล้ว กรุณาเข้าสู่ระบบด้วย LINE หรือรหัสผ่านใหม่");
+      await academySupabase.auth.signOut({scope:"local"}).catch(()=>{});
+      setUser(null);
+    }else if(result){
+      setUser((previous)=>({...previous,username:result.username}));
+    }else if(!isDemo){
+      setUser(await repository.getCurrentUser());
+    }
+  };
   const switchRole = async (role) => {
     if (isDemo) setUser(await repository.getCurrentUser(role));
     else if (roles.includes(role)) setViewRole(role);
@@ -106,7 +118,7 @@ export default function AppV2() {
     </header>
     {isDemo && <div className="demo-banner">โหมดตัวอย่าง · ไม่แตะข้อมูลชมรมและข้อมูลจริง</div>}
     {needsRegistration ? registration : <>
-      <main><AcademyPage key={currentRole} tab={activeTab} user={activeUser} notify={notify} onAccountSaved={async()=>{if(!isDemo)setUser(await repository.getCurrentUser());}}/></main>
+      <main><AcademyPage key={currentRole} tab={activeTab} user={activeUser} notify={notify} onAccountSaved={onAccountSaved}/></main>
       <nav className="bottom-nav detailed-nav" style={{gridTemplateColumns:`repeat(${nav.length}, minmax(0,1fr))`}}>{nav.map(([key, label, Icon]) => <button key={key} className={activeTab === key ? "active" : ""} onClick={() => setTab(key)}><Icon/><span>{label}</span></button>)}</nav>
     </>}
     {notice && <div className="toast"><Check/> {notice}</div>}
@@ -129,7 +141,7 @@ function AcademyPage({ tab, user, notify, onAccountSaved }) {
   return <StudentProfile {...props}/>;
 }
 
-export function Login({ onLogin }) {
+export function Login({ onLogin, notice }) {
   const [value, setValue] = useState({ username: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -142,7 +154,7 @@ export function Login({ onLogin }) {
     finally { setBusy(false); }
   };
   useEffect(() => { if (sessionStorage.getItem("academy:line:signin") === "1") void loginLine(); }, []);
-  return <main className="login-page"><section className="login-card"><GraduationCap/><p className="eyebrow">HEADSHOT</p><h1>Badminton Class</h1><p>ลงชื่อเรียน ดูคะแนน และชำระค่าเรียน</p><button type="button" className="primary academy-line-login" disabled={busy} onClick={loginLine}>{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบด้วย LINE"}</button><small>ครั้งแรกระบบจะสร้างบัญชีนักเรียนให้จาก LINE ของคุณ</small>{error && <p className="error-text" role="alert">{error}</p>}<details className="login-alternative"><summary>มีบัญชี Username เดิม / สำหรับครูและแอดมิน</summary><form onSubmit={submit}><label>Username<input autoComplete="username" value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value })} required/></label><label>Password<input autoComplete="current-password" type="password" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label><button className="primary" disabled={busy}>เข้าสู่ระบบบัญชีเดิม</button></form><small>หากมีบัญชีเดิม ให้เข้าบัญชีเดิมแล้วกดเชื่อม LINE เพื่อเก็บประวัติไว้ในบัญชีเดียวกัน</small></details></section></main>;
+  return <main className="login-page"><section className="login-card"><GraduationCap/><p className="eyebrow">HEADSHOT</p><h1>Badminton Class</h1><p>ลงชื่อเรียน ดูคะแนน และชำระค่าเรียน</p>{notice&&<p role="status">{notice}</p>}<button type="button" className="primary academy-line-login" disabled={busy} onClick={loginLine}>{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบด้วย LINE"}</button><small>ครั้งแรกระบบจะสร้างบัญชีนักเรียนให้จาก LINE ของคุณ</small>{error && <p className="error-text" role="alert">{error}</p>}<details className="login-alternative"><summary>มีบัญชี Username เดิม / สำหรับครูและแอดมิน</summary><form onSubmit={submit}><label>Username<input autoComplete="username" value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value })} required/></label><label>Password<input autoComplete="current-password" type="password" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label><button className="primary" disabled={busy}>เข้าสู่ระบบบัญชีเดิม</button></form><small>หากมีบัญชีเดิม ให้เข้าบัญชีเดิมแล้วกดเชื่อม LINE เพื่อเก็บประวัติไว้ในบัญชีเดียวกัน</small></details></section></main>;
 }
 
 function Dashboard({ sessions, paymentOptions }) {

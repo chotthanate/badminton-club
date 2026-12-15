@@ -30,12 +30,15 @@ export async function invokeAcademy(functionName,body,{authenticated=false}={}){
   return data;
 }
 
-export async function signInWithUsername(username, password) {
+export async function signInWithUsername(username, password, expectedUserId) {
   if (!academySupabase) throw new Error("ยังไม่ได้เชื่อมต่อ Supabase ของ Academy");
   const { data, error } = await academySupabase.functions.invoke("academy-username-auth", {
     body: { action: "sign_in", username, password },
   });
   if (error || !data?.session) throw new Error(data?.error || "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+  if (expectedUserId && data.session.user?.id !== expectedUserId) {
+    throw new Error("ข้อมูลบัญชีไม่ตรงกัน กรุณาเข้าสู่ระบบใหม่");
+  }
   const { error: sessionError } = await academySupabase.auth.setSession(data.session);
   if (sessionError) throw sessionError;
   clearAcademyLogin(window.sessionStorage);

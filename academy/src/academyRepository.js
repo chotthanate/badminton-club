@@ -1,6 +1,7 @@
+import { saveAcademyAccount } from "./accountSave.js";
 import { prepareSlipFile } from "./slipFile.js";
 import {defaultPaymentChannel} from "./paymentChannel.js";
-import { academySupabase, invokeAcademy } from "./supabase.js";
+import { academySupabase, invokeAcademy, signInWithUsername } from "./supabase.js";
 
 function assertClient() {
   if (!academySupabase) throw new Error("ยังไม่ได้เชื่อมต่อ Supabase ของ Academy");
@@ -63,7 +64,12 @@ function mapSession(row) {
 export function createAcademyRepository() {
   return {
     async getStudentDetails(studentId) { const {data,error}=await assertClient().from("academy_student_details").select("*").eq("student_id",studentId).maybeSingle(); if(error)throw error;return data; },
-    async saveAccount(input) {return invokeAcademy("academy-registration",{...input,action:"account"},{authenticated:true});},
+    async saveAccount(input) {
+      return saveAcademyAccount(input, {
+        save: ({username,password}) => invokeAcademy("academy-registration", {action:"account",username,password}, {authenticated:true}),
+        signIn: signInWithUsername,
+      });
+    },
     async saveRegistration(input) {return invokeAcademy("academy-registration",input,{authenticated:true});},
     async getPaymentChannel(){
       const {data,error}=await assertClient().from("academy_payment_channels").select("*").maybeSingle();
