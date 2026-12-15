@@ -22,6 +22,7 @@ export function mapAcademyUser(row){
 function mapSession(row) {
   return {
     id: row.id,
+    teacherDrinks: row.teacherDrinks || [],
     date: row.session_date,
     startTime: new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Bangkok"}).format(new Date(row.starts_at)),
     endTime: new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Bangkok"}).format(new Date(row.ends_at)),
@@ -87,7 +88,8 @@ export function createAcademyRepository() {
       });
       if(error)throw error;
       const {data:confirmed,error:readError}=await client.from("academy_payment_channels").select("*").eq("id",true).single();
-      if(readError || !confirmed?.updated_at || confirmed.updated_at!==data?.updated_at){
+      const written=Array.isArray(data)?data[0]:data;
+      if(readError || !confirmed?.updated_at || confirmed.updated_at!==written?.updated_at){
         throw new Error("ยืนยันข้อมูลที่บันทึกบนเซิร์ฟเวอร์ไม่ได้ กรุณาโหลดข้อมูลล่าสุดก่อนลองอีกครั้ง");
       }
       return confirmed;
@@ -122,7 +124,7 @@ export function createAcademyRepository() {
     },
     async listSessions() {
       const { data, error } = await assertClient().from("academy_sessions").select(`
-        *, teachers:academy_session_teachers(teacher_id, checked_at), registrations:academy_registrations(*, student:academy_profiles(display_name), attendance:academy_attendance(status,attended_minutes), purchases:academy_purchases(*)),
+        *, teacherDrinks:academy_teacher_drinks(*), teachers:academy_session_teachers(teacher_id, checked_at), registrations:academy_registrations(*, student:academy_profiles(display_name), attendance:academy_attendance(status,attended_minutes), purchases:academy_purchases(*)),
         lesson_topics:academy_lesson_topics(*, kpis:academy_kpis(*, scores:academy_scores(student_id, score)))
       `).order("starts_at", { ascending: true });
       if (error) throw error;
@@ -213,6 +215,10 @@ export function createAcademyRepository() {
     async checkInTeacher(sessionId, teacherId) {
       const { error } = await assertClient().rpc("academy_check_in_teacher", { p_session_id: sessionId });
       if (error) throw error;
+    },
+    async addTeacherDrink(sessionId,teacherId,productId,quantity){
+      const {error}=await assertClient().rpc("academy_add_teacher_drink",{p_session:sessionId,p_teacher:teacherId,p_product:productId,p_quantity:quantity});
+      if(error)throw error;
     },
     async addPurchase(sessionId, purchase) {
       const { error } = await assertClient().from("academy_purchases").insert({

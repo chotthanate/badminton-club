@@ -84,6 +84,13 @@ export function createDemoRepository() {
         teachers: [...(session.teachers || []).filter((teacher) => teacher.id !== teacherId), { id: teacherId, checkedAt: new Date().toISOString() }],
       });
     },
+    async addTeacherDrink(sessionId,teacherId,productId,quantity){
+      const teacher=profiles.find((item)=>item.id===teacherId);
+      const product=products.find((item)=>item.id===productId);
+      if(!teacher||!product)throw new Error("กรุณาเลือกผู้สอนและรายการสินค้า");
+      const drink={id:crypto.randomUUID(),teacher_name:teacher.displayName,product_name:product.name,unit_price_satang:product.priceSatang,quantity};
+      sessions=sessions.map((session)=>session.id===sessionId?{...session,teacherDrinks:[...(session.teacherDrinks||[]),drink]}:session);
+    },
     async addPurchase(sessionId, purchase) {
       sessions = sessions.map((session) => session.id !== sessionId ? session : { ...session, purchases: [...session.purchases, { ...purchase, id: crypto.randomUUID() }] });
     },

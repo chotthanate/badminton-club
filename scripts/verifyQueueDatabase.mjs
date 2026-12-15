@@ -984,19 +984,25 @@ await check("Academy multi-student payments and fund receipts remain atomic and 
  const students=['10000000-0000-0000-0000-000000000071','10000000-0000-0000-0000-000000000072','10000000-0000-0000-0000-000000000073'];
  for(const id of students)await db.query('insert into auth.users(id) values($1)',[id]);
  for(const [id,role] of [[owner,'admin'],...students.map((id)=>[id,'student'])])await db.query("insert into public.academy_profiles(user_id,username,internal_email,display_name,role,registration_completed_at) values($1::uuid,$1::text,$1::text||'@academy.invalid',$2,$2,now())",[id,role]);
+ const teacher="10000000-0000-0000-0000-000000000074";
+ await db.query("insert into auth.users(id) values($1)",[teacher]);
+ await db.query("insert into public.academy_profiles(user_id,username,internal_email,display_name,role) values($1,'teacher_fixture','teacher@academy.invalid','Coach','teacher')",[teacher]);
+ const product=await value("insert into public.academy_products(name,price_satang) values('Water fixture',1001) returning id as value");
  const session=await value("insert into public.academy_sessions(session_date,starts_at,ends_at,status,created_by,service_fee_satang,court_cost_satang) values(current_date+1,now()+interval '1 day',now()+interval '1 day 2 hours','open',$1,5000,9000) returning id as value",[owner]);
  for(const [i,id] of students.entries()){
   await db.query("insert into public.academy_registrations(session_id,student_id,status,source,cancelled_at) values($1,$2,$3,'admin',case when $3='cancelled' then now() else null end)",[session,id,i===2?'cancelled':'registered']);
   await db.query("insert into public.academy_attendance(session_id,student_id,status) values($1,$2,'present')",[session,id]);
  }
+ await db.query("select public.academy_add_teacher_drink($1,$2,$3,1)",[session,teacher,product]);
  await value('select public.academy_finalize_session_billing($1) as value',[session]);
  const invoices=(await db.query('select id,total_satang from public.academy_invoices where session_id=$1 order by student_id',[session])).rows;
- assert.equal(invoices.length,2);assert.ok(invoices.every((i)=>Number(i.total_satang)===9500));
+ assert.equal(invoices.length,2);assert.deepEqual(invoices.map((i)=>Number(i.total_satang)),[10001,10000]);
+ assert.equal(Number(await value("select sum(unit_amount_satang) as value from public.academy_invoice_items where description='ส่วนแบ่งค่าน้ำครู'")),1001);
  await value('select public.academy_finalize_session_billing($1) as value',[session]);
  assert.equal(await value('select count(*)::int as value from public.academy_invoices where session_id=$1',[session]),2);
  const path=students[0]+'/test.jpg';await db.query("insert into storage.objects(id,bucket_id,name) values(gen_random_uuid(),'academy-payment-slips',$1)",[path]);
  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[students[0]]);
- const ocr=JSON.stringify({amountSatang:19000,confidence:90,hash:'a'.repeat(64),text:'fixture'});
+ const ocr=JSON.stringify({amountSatang:20001,confidence:90,hash:'a'.repeat(64),text:'fixture'});
  const payment=await value('select public.academy_submit_payment_with_ocr($1::uuid[],$2,$3::jsonb) as value',[invoices.map((i)=>i.id),path,ocr]);
  assert.equal(await value('select count(*)::int as value from public.academy_payment_allocations where payment_id=$1',[payment]),2);
  assert.equal(await value('select count(*)::int as value from public.academy_fund_entries'),0);

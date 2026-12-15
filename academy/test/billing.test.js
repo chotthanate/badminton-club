@@ -58,3 +58,11 @@ test("baht conversion avoids floating point storage", () => {
   assert.equal(bahtToSatang(50.25), 5025);
   assert.throws(() => bahtToSatang(-1));
 });
+
+test("teacher drinks are split exactly across present students and listed separately",()=>{
+  const preview=buildBillingPreview({serviceFeeSatang:5000,courtCostSatang:20000,
+    attendees:[{studentId:"b",attendance:"present"},{studentId:"a",attendance:"present"},{studentId:"c",attendance:"present",status:"cancelled"}],
+    teacherDrinks:[{unit_price_satang:1001,quantity:1}],
+  });
+  assert.deepEqual(preview.rows.map((row)=>[row.studentId,row.teacherShareSatang,row.totalSatang]),[["b",500,15500],["a",501,15501]]);
+});

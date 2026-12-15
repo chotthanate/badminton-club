@@ -39,8 +39,8 @@ export function calculateCourtShare(courtCostSatang, attendeeCount) {
   };
 }
 
-export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attendees, purchases = [] }) {
-  const activeAttendees = attendees.filter((entry) => entry.status === "present" || entry.attendance === "present");
+export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attendees, purchases = [], teacherDrinks = [] }) {
+  const activeAttendees = attendees.filter((entry) => entry.status !== "cancelled" && (entry.status === "present" || entry.attendance === "present"));
   const court = calculateCourtShare(courtCostSatang, activeAttendees.length);
   const purchasesByStudent = new Map();
   purchases.forEach((purchase) => {
@@ -49,19 +49,24 @@ export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attende
     purchasesByStudent.set(purchase.studentId, current);
   });
 
+  const teacherTotalSatang=teacherDrinks.reduce((sum,item)=>sum+Number(item.unit_price_satang)*Number(item.quantity),0);
+  const sortedIds=activeAttendees.map((item)=>item.studentId).sort();
+  const extraSatang = new Set(sortedIds.slice(0, teacherTotalSatang % (sortedIds.length || 1)));
+  const baseTeacherShare = sortedIds.length ? Math.floor(teacherTotalSatang / sortedIds.length) : 0;
   const rows = activeAttendees.map((attendee) => {
     const studentPurchases = purchasesByStudent.get(attendee.studentId) || [];
     const productsSatang = studentPurchases.reduce(
       (sum, item) => sum + (Number(item.unitPriceSatang) * Number(item.quantity)),
       0,
     );
+    const teacherShareSatang=baseTeacherShare+(extraSatang.has(attendee.studentId)?1:0);
     return {
       studentId: attendee.studentId,
       name: attendee.name,
       serviceFeeSatang,
       courtShareSatang: court.perPersonSatang,
-      productsSatang,
-      totalSatang: Number(serviceFeeSatang) + court.perPersonSatang + productsSatang,
+      productsSatang, teacherShareSatang,
+      totalSatang: Number(serviceFeeSatang) + court.perPersonSatang + productsSatang + teacherShareSatang,
       purchases: studentPurchases,
     };
   });
@@ -69,7 +74,7 @@ export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attende
   return {
     rows,
     attendeeCount: activeAttendees.length,
-    court,
+    court, teacherTotalSatang,
     totalSatang: rows.reduce((sum, row) => sum + row.totalSatang, 0),
   };
 }
