@@ -1,6 +1,6 @@
 import React,{useState} from "react";
 export default function HomeworkPage({sessions,feedback=[],user,repository,reload,notify,initialSessionId}){
- const available=sessions.filter((session)=>user.role==='admin' || session.teachers?.some((teacher)=>teacher.id===user.id));
+ const available=sessions.filter((session)=>user.role==='admin' || session.teacherIds?.includes(user.id) || session.teachers?.some((teacher)=>teacher.id===user.id));
  const [id,setId]=useState(initialSessionId || available[0]?.id || '');const [drafts,setDrafts]=useState({});const [busy,setBusy]=useState(false);const [error,setError]=useState('');const session=available.find((item)=>item.id===id)||available[0];
  const students=session?.registrations.filter((entry)=>entry.status==='registered')||[];
  const current=(studentId)=>drafts[studentId] ?? feedback.find((item)=>item.session_id===session?.id&&item.student_id===studentId)?.improvements ?? '';

@@ -6613,3 +6613,9 @@
 .game-history-modal header > button { min-height:40px; padding:6px 12px; border:0; border-radius:12px; background:#edf5ef; color:#176b50; font:inherit; }
 .game-history-modal > select { min-height:44px; padding:8px 10px; border:1px solid #cbded2; border-radius:12px; background:#fff; font:inherit; }
 .game-history-modal > p { margin:0; }
+
+.roster-detail { grid-column: 1 / -1; min-width: 0; width: 100%; }
+.roster-detail summary { cursor: pointer; padding: 8px 2px; font-size: 13px; color: #38594b; }
+.roster-detail[open] > div { margin-top: 8px; }
+
+.badminton-event.is-open-compact .badminton-round-action { background: #fff5ee; color: #903e1d; margin-inline-start: 12px; }

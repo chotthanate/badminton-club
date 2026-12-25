@@ -34,7 +34,7 @@ export function createDemoRepository() {
       return clone(studentId ? invoices.filter((invoice) => invoice.studentId === studentId) : invoices);
     },
     async listPaymentOptions() {
-      return clone(invoices.map((invoice) => ({
+      return clone(invoices.filter((invoice) => invoice.status !== "paid").map((invoice) => ({
         ...invoice,
         studentName: profiles.find((profile) => profile.id === invoice.studentId)?.displayName || "นักเรียน",
       })));

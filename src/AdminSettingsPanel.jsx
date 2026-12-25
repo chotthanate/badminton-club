@@ -54,7 +54,7 @@ export default function AdminSettingsPanel({
           description="ดูรายการบันทึกและการแก้ไขของรอบนี้"
           disabled={busy}
           icon={History}
-          label="ประวัติการทำรายการ"
+          label="ประวัติแก้ไขและรับเงิน"
           onClick={onHistory}
         /> : null}
         <SettingsRow

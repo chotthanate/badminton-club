@@ -64,3 +64,23 @@
 @media (max-width: 760px) { .queue-player-group > div { grid-template-columns: repeat(2, minmax(0, 1fr)); } .queue-selection-modal > header, .queue-selection-modal > footer { padding: 8px 10px; gap: 8px; } .queue-modal-body { padding: 0 10px 10px; } .queue-modal-backdrop { padding: 6px; } .queue-picker-modal { height: 97vh; height: 97dvh; } .queue-picker-modal > footer { flex-wrap: nowrap; } .queue-picker-modal > footer > span { flex-basis: auto; } .queue-picker-modal > footer button { flex: none; min-height: 44px; padding: 8px 12px; } }
 @media (max-width: 600px) { .badminton-queue-workspace .badminton-queue-teams > div > div, .queue-selection-modal .badminton-queue-teams > div > div { grid-template-columns: minmax(0, 1fr); } .badminton-queue-workspace .badminton-queue-teams em, .queue-selection-modal .badminton-queue-teams em { justify-self: start; min-height: 20px; font-size: 11px; } .queue-compact-card .badminton-queue-teams > div { padding: 8px; } }
 @media (max-width: 420px) { .queue-selection-modal:not(.queue-picker-modal) > footer > span { flex-basis: 100%; } .queue-selection-modal:not(.queue-picker-modal) > footer button { flex: 1; } .queue-compact-footer { flex-wrap: wrap; } }
+
+.queue-next-at-a-glance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 2px;
+}
+.queue-next-at-a-glance > div { display: grid; gap: 2px; }
+.queue-next-at-a-glance span { color: #52675a; font-size: .875rem; }
+.queue-court-expired { color: #815517; }
+.queue-later-players {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  padding-block: 4px;
+}
+.queue-later-players > strong, .queue-later-players > strong > span { min-width: 0; }
+.queue-later-players button { overflow-wrap: anywhere; text-align: start; }

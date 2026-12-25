@@ -4,6 +4,8 @@ import { Check, Pencil, Timer, WalletCards } from "lucide-react";
 import { baht, formatPlayedDuration } from "./badmintonLogic.js";
 
 export default function PaymentRow({ dashboard, row, extraLabel, perRoundAwaitingClose, onTogglePayment, onEditBill }) {
+  const payment = dashboard?.payments?.find((item) => item.member_id === row.memberId);
+  const pending = payment && dashboard.paymentSlips?.some((slip) => slip.payment_ids?.includes(payment.id));
   const awaitingClose = perRoundAwaitingClose && !row.billingFinalized;
   const actionLabel = row.paid ? "จ่ายแล้ว" : row.billingFinalized ? "รับเงิน" : awaitingClose ? "รอจบรอบ" : "สรุปยอด";
   const ActionIcon = row.paid ? Check : awaitingClose ? Timer : WalletCards;
@@ -20,7 +22,7 @@ export default function PaymentRow({ dashboard, row, extraLabel, perRoundAwaitin
           </span>)}</div>
         </details> : null}
         <small>{row.billingFinalized
-          ? `${row.paid ? "ชำระแล้ว" : row.memberVisible === false ? "สรุปยอดแล้ว · ยังไม่ส่งยอด" : "สรุปยอดแล้ว · รอชำระ"}${row.overpaymentAmount > 0 ? ` · โอนเกิน ${baht(row.overpaymentAmount)} บาท` : ""}`
+          ? `${row.paid ? "ชำระแล้ว" : pending ? "รอตรวจสลิป" : (payment?.member_visible ?? row.memberVisible) === false ? "รอส่งยอด" : "สรุปยอดแล้ว · รอชำระ"}${row.overpaymentAmount > 0 ? ` · โอนเกิน ${baht(row.overpaymentAmount)} บาท` : ""}`
           : awaitingClose ? "รอจบรอบก่อนสรุปยอด" : "ยังไม่ได้สรุปยอด"}</small>
       </div>
       <strong className={`badminton-pay-amount ${row.billingFinalized ? "" : "is-unfinalized"}`}>

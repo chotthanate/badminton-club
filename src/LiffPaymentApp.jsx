@@ -231,7 +231,7 @@ export default function LiffPaymentApp() {
         },
         ...testPayload,
       });
-      setResult(response);
+      setResult({ ...response, amountPaid: total, dates: availablePayments.filter((item) => selectedPaymentIds.includes(item.id)).map((item) => item.eventDate) });
       setData((current) => applyPaymentReceipt(current, response, selectedPaymentIds));
       setSlip(null);
       setSelectedPaymentIds([]);
@@ -273,7 +273,7 @@ export default function LiffPaymentApp() {
       </div>
       {refreshError ? <div className="payment-refresh-warning" role="status">{refreshError}</div> : null}
       {data.extrasUnavailable ? <div className="payment-refresh-warning" role="status">{tr("รายละเอียดน้ำ/ขนมบางรายการโหลดไม่ได้ ยอดชำระยังเป็นยอดที่แอดมินสรุปไว้ กดอัปเดตสถานะเพื่อลองใหม่", "Some refreshment details could not load. The finalized amount is unchanged. Refresh to retry.")}</div> : null}
-      {result ? <section aria-live="polite" className={`liff-payment-result is-${result.status}`}><Check size={25} /><div><strong>{result.status === "auto_paid" ? tr("บันทึกว่าชำระแล้ว", "Payment recorded") : tr("รับสลิปแล้ว · รอตรวจสอบ", "Slip received · Pending review")}</strong><span>{result.status === "auto_paid" ? tr("ยอดที่เลือกถูกบันทึกว่าชำระแล้ว", "Your selected balances have been marked as paid.") : tr("แอดมินจะตรวจสอบและอัปเดตสถานะให้ ไม่ต้องส่งสลิปซ้ำ", "An admin will review it. You do not need to resubmit the slip.")}</span>{result.submittedAt ? <small>{tr("ส่งเมื่อ", "Submitted")} {formatPaymentTime(result.submittedAt, language)}</small> : null}</div></section> : null}
+      {result ? <section aria-live="polite" className={`liff-payment-result is-${result.status}`}><Check size={25} /><div><strong>{result.status === "auto_paid" ? tr("บันทึกว่าชำระแล้ว", "Payment recorded") : tr("รับสลิปแล้ว · รอตรวจสอบ", "Slip received · Pending review")}</strong><span>{result.status === "auto_paid" ? tr("ยอดที่เลือกถูกบันทึกว่าชำระแล้ว", "Your selected balances have been marked as paid.") : tr("แอดมินจะตรวจสอบและอัปเดตสถานะให้ ไม่ต้องส่งสลิปซ้ำ", "An admin will review it. You do not need to resubmit the slip.")}</span>{result.dates?.length > 0 && <small>{result.dates.map((date) => formatMemberDate(date, language)).join(", ")} · {baht(result.amountPaid)} {tr("บาท", "THB")}</small>}{result.submittedAt ? <small>{tr("ส่งเมื่อ", "Submitted")} {formatPaymentTime(result.submittedAt, language)}</small> : null}</div></section> : null}
 
       <section className="liff-payment-card">
         <div className="liff-payment-profile"><UserRound size={20} /><span>{tr("เข้าใช้ด้วย LINE", "Signed in with LINE")}</span><strong>{data.profile.nickname || data.profile.name}</strong></div>

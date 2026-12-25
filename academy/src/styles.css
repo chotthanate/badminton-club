@@ -424,3 +424,25 @@ textarea:focus { border-color: #52a88d; box-shadow: 0 0 0 3px rgba(44,145,113,.1
 }
 
 .class-session-fields { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
+
+.finance-tabs {
+  display: flex;
+  gap: 6px;
+  max-width: 1120px;
+  margin: 12px auto 0;
+  padding-inline: 12px;
+}
+.finance-tabs button { flex: 1; min-height: 44px; }
+.finance-tabs button[aria-current] { color: #0c5b45; background: #e2f2ec; font-weight: 700; }
+.dashboard-class { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dashboard-class button { flex: 0 0 auto; min-height: 44px; }
+.attendance-line { display: flex; align-items: center; gap: 6px; }
+.attendance-line .checkin-row { flex: 1; min-width: 0; grid-template-columns: 22px minmax(0,1fr) auto; min-height: 45px; padding: 6px 9px; }
+.attendance-line button { min-height: 44px; }
+.walkin-field { border: 0; padding: 0; margin: 0; min-width: 0; }
+.student-grid .student-profile-card { padding: 7px 9px; min-height: 52px; }
+.payment-page summary { color: var(--green); font-weight: 700; cursor: pointer; }
+.payment-page details[open] summary { margin-bottom: 10px; }
+
+.dashboard-class { flex-wrap: wrap; }
+.dashboard-class .session-summary { flex: 1 1 210px; min-width: 0; }

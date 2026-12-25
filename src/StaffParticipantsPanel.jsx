@@ -1,3 +1,4 @@
+import { gameHistory } from "./gameHistory.js";
 import GameHistoryButton from "./GameHistoryButton.jsx";
 import MemberAvoidancePicker from "./MemberAvoidancePicker.jsx";
 import React, { useState } from "react";
@@ -43,6 +44,12 @@ export default function StaffParticipantsPanel({ dashboard, event, isTestMode = 
   const shouldAskAddArrival = event.status === "open" && Boolean(liveAddArrival || isTestMode || (dashboard.queueMatches || []).some((match) => match.status === "playing"));
   const [customExtraFor, setCustomExtraFor] = useState(null);
   const [customExtra, setCustomExtra] = useState({ name: "", price: "" });
+  const gameCounts = new Map();
+  for (const match of gameHistory(dashboard)) {
+    for (const player of match.players) {
+      gameCounts.set(player.member_id, (gameCounts.get(player.member_id) || 0) + 1);
+    }
+  }
   const membersById = new Map((dashboard.members || []).map((member) => [member.id, member]));
   const attendanceById = new Map((dashboard.attendance || []).map((row) => [row.member_id, row]));
   const signupMemberIds = new Set((dashboard.signups || []).filter(activeParticipantSignup).map((signup) => signup.member_id));
@@ -172,11 +179,12 @@ export default function StaffParticipantsPanel({ dashboard, event, isTestMode = 
       const lineName = player.member.display_name && player.member.display_name !== nameOf(player.member) ? player.member.display_name : "";
       return <fieldset disabled={pendingKeys.some((key) => typeof key === "string" && key.endsWith(`:${player.member.id}`))} className={`participant-controls-lock badminton-staff-player ${leftAt ? "has-left" : ""}`} key={player.member.id}>
         <div className="badminton-staff-player-head"><button aria-label={`เช็กชื่อ ${nameOf(player.member)}`} className={`badminton-arrival-check ${arrived ? "is-checked" : ""}`} disabled={Boolean(leftAt)} onClick={() => toggleArrival(player)} type="button">{arrived ? <Check size={16} /> : null}</button><span className="badminton-staff-player-index">{index + 1}.</span><div className="badminton-staff-player-identity"><div><strong><GameHistoryButton dashboard={dashboard} memberId={player.member.id}>{nameOf(player.member)}</GameHistoryButton></strong><em>{skillLabel(player.signup.skill_level_snapshot || player.member.skill_level) || "-"}</em></div>{lineName ? <span className="badminton-line-name" title={`LINE: ${lineName}`}>LINE: {lineName}</span> : null}{leftAt ? <span className="participant-left-status">กลับแล้ว · {leftAt}<button onClick={() => { if (window.confirm(`ให้ ${nameOf(player.member)} กลับมาอยู่ในรายการรอเล่นต่อใช่ไหม?`)) mutate(() => updateOperatorAttendance({ eventId: event.id, memberId: player.member.id, arrived: true, arrivedAt: player.attendance?.arrived_at?.slice(0, 5) || arrival, leftAt: null }), `นำ ${nameOf(player.member)} กลับเข้ารายการรอแล้ว`, { actionKey: `departure:${player.member.id}` }); }} type="button">ยังไม่กลับ</button></span> : null}</div><button aria-label={`แก้ระดับ ${nameOf(player.member)}`} className="badminton-staff-edit-button" onClick={() => setEditing(player)} type="button"><Pencil size={16} /></button><button aria-label={`ลบ ${nameOf(player.member)}`} className="badminton-delete-button badminton-staff-delete-button" onClick={() => removePlayer(player)} type="button"><Trash2 size={16} /></button></div>
-        <div className="badminton-staff-controls"><div className="badminton-staff-time-row">
+        <details className="roster-detail"><summary>{leftAt ? "กลับแล้ว " + leftAt : arrived ? "มาแล้ว" : "ยังไม่มา"} · {gameCounts.get(player.member.id) || 0} รอบ · เวลาและน้ำ/ขนม</summary><div className="badminton-staff-controls"><div className="badminton-staff-time-row">
           <label><span>เข้า</span><select aria-label={`เวลามา ${nameOf(player.member)}`} onChange={(changeEvent) => { const arrivalTime = changeEvent.target.value; return mutate(() => updateOperatorSignupArrival({ eventId: event.id, memberId: player.member.id, arrivalTime }), `ปรับเวลาเข้าของ ${nameOf(player.member)} แล้ว`, { actionKey: `arrival:${player.member.id}` }); }} value={arrival}>{arrivalOptions.map((time) => <option key={time} value={time}>{participantTimeLabel(time, event.startTime, event.endTime)}</option>)}</select></label>
           <label><span>ออก</span><select aria-label={`เวลากลับ ${nameOf(player.member)}`} onChange={(changeEvent) => { const leftAt = changeEvent.target.value || null; return mutate(() => updateOperatorAttendance({ eventId: event.id, memberId: player.member.id, arrived: true, arrivedAt: player.attendance?.arrived_at?.slice(0, 5) || arrival, leftAt }), `ปรับเวลาออกของ ${nameOf(player.member)} แล้ว`, { actionKey: `departure:${player.member.id}` }); }} value={leftAt}><option value="">อยู่จนจบรอบ</option>{departureOptions.map((time) => <option key={time} value={time}>{time}</option>)}</select></label>
         </div><label className="badminton-staff-extra-select"><PackagePlus size={16} /><select aria-label={`เพิ่มน้ำหรือขนมให้ ${nameOf(player.member)}`} onChange={(changeEvent) => chooseExtra(changeEvent.target.value, player)} value=""><option value="">+ น้ำ/ขนม</option>{(dashboard.extraItems || []).map((item) => <option key={item.id} value={item.id}>{item.name} · {priceOf(item.price)} บาท</option>)}<option value="custom">กรอกรายการเอง…</option></select></label></div>
         {playerExtras.length ? <div className="badminton-staff-extra-chips">{playerExtras.map((charge) => <span key={charge.id}>{charge.item_name}{Number(charge.quantity) > 1 ? ` ×${charge.quantity}` : ""} · {priceOf(Number(charge.unit_price) * Number(charge.quantity || 1))} บาท<button aria-label={`ลบ ${charge.item_name}`} onClick={() => { if (window.confirm(`ลบ ${charge.item_name} ของ ${nameOf(player.member)} ใช่ไหม?`)) mutate(() => removeOperatorMemberExtra({ eventId: event.id, chargeId: charge.id }), `ลบ ${charge.item_name} แล้ว`, { actionKey: `extra:remove:${charge.id}` }); }} type="button">×</button></span>)}</div> : null}
+        </details>
       </fieldset>;
     })}</div>
     {editing ? <SkillEditor members={dashboard.members} eventId={event.id} member={editing.member} mutate={mutate} onClose={() => setEditing(null)} signup={editing.signup} /> : null}
