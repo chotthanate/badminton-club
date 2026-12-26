@@ -138,6 +138,12 @@ export function billableHours(playedMinutes, billingPercentage = 100) {
   return (minutes / 60) * (percentage / 100);
 }
 
+// Keep previously issued bills visible without giving unchecked players new units.
+function hasRecordedBill(row) {
+  return !row.paymentExempt && (row.billingFinalized || row.paid)
+    && (row.billedAmount != null || row.paidAmount != null);
+}
+
 export function calculateSettlement(event) {
   if (event.billingModel === "per_round") {
     return calculatePerRoundSettlement(event);
@@ -147,8 +153,8 @@ export function calculateSettlement(event) {
   }
 
   const sharedTotalCost = event.costs.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const billableRows = event.attendance.filter((row) => row.arrived
-    && (billingUnits(row) > 0 || normalizedBillingPercentage(row.billingPercentage) === 0));
+  const billableRows = event.attendance.filter((row) => hasRecordedBill(row) || (row.arrived
+    && (billingUnits(row) > 0 || normalizedBillingPercentage(row.billingPercentage) === 0)));
   const totalHours = billableRows.reduce((sum, row) => sum + billingUnits(row), 0);
   const preparedRows = billableRows.map((row) => {
     const hours = billingUnits(row);
@@ -184,7 +190,12 @@ export function calculateSettlement(event) {
   const remainingSharedCost = Math.max(0, sharedTotalCost - lockedSharedTotal);
   const openHours = preparedRows.filter((row) => !row.locked).reduce((sum, row) => sum + row.hours, 0);
   const unitPrice = openHours > 0 ? remainingSharedCost / openHours : 0;
-  let roundedOpenSharedTotal = 0;
+  const shares = allocateLargestRemainder(
+    preparedRows.filter(row => !row.locked).reverse().map(row => ({
+      key: row, amount: unitPrice * row.hours,
+    })),
+    openHours > 0 ? remainingSharedCost : 0,
+  );
 
   const rows = preparedRows.map((row) => {
     if (row.locked) {
@@ -198,8 +209,7 @@ export function calculateSettlement(event) {
       };
     }
     const rawSharedDue = unitPrice * row.hours;
-    const sharedDue = Math.round(rawSharedDue);
-    roundedOpenSharedTotal += sharedDue;
+    const sharedDue = shares.get(row);
     return {
       ...row,
       rawDue: rawSharedDue + row.currentExtraAmount,
@@ -209,17 +219,6 @@ export function calculateSettlement(event) {
       paid: Boolean(row.paymentExempt) || row.paymentRecorded,
     };
   });
-
-  const lastOpenIndex = rows.findLastIndex((row) => !row.locked && row.hours > 0);
-  const delta = openHours > 0 ? Math.round(remainingSharedCost) - roundedOpenSharedTotal : 0;
-  if (lastOpenIndex >= 0 && delta !== 0) {
-    rows[lastOpenIndex] = {
-      ...rows[lastOpenIndex],
-      sharedDue: rows[lastOpenIndex].sharedDue + delta,
-      roundedDue: rows[lastOpenIndex].roundedDue + delta,
-      roundingDelta: delta,
-    };
-  }
 
   const personalExtrasTotal = rows.reduce((sum, row) => sum + Math.round(row.extraAmount), 0);
   const totalCost = Math.max(sharedTotalCost, lockedSharedTotal) + personalExtrasTotal;
@@ -241,9 +240,9 @@ export function calculateSettlement(event) {
 export function calculatePerRoundSettlement(event) {
   const sharedTotalCost = (event.costs || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const preparedRows = (event.attendance || [])
-    .filter((row) => row.arrived)
+    .filter((row) => row.arrived || hasRecordedBill(row))
     .map((row) => {
-      const roundsPlayed = Math.max(0, Number(row.roundsPlayed) || 0);
+      const roundsPlayed = row.arrived ? Math.max(0, Number(row.roundsPlayed) || 0) : 0;
       const currentExtraAmount = (row.extraCharges || []).reduce(
         (sum, charge) => sum + Number(charge.unitPrice || 0) * Number(charge.quantity || 1),
         Number(row.extraAmount || 0),
@@ -281,17 +280,22 @@ export function calculatePerRoundSettlement(event) {
 
   const totalUnits = preparedRows.reduce((sum, row) => sum + row.roundsPlayed, 0);
   const lockedSharedTotal = preparedRows.reduce((sum, row) => sum + Number(row.lockedSharedAmount || 0), 0);
-  const snapshotAllocatedSharedTotal = Math.max(
-    preparedRows.reduce((sum, row) => sum + row.snapshotSharedAmount, 0),
-    Number(event.snapshotAllocatedSharedTotal) || 0,
+  const snapshotAllocatedSharedTotal = preparedRows.reduce((sum, row) => sum + row.snapshotSharedAmount, 0);
+  // A locked bill replaces only its own snapshot, never another player's allocation.
+  const allocatedBaseline = lockedSharedTotal + preparedRows.reduce(
+    (sum, row) => sum + (row.locked ? 0 : row.snapshotSharedAmount), 0,
   );
-  const allocatedBaseline = Math.max(snapshotAllocatedSharedTotal, lockedSharedTotal);
   const remainingSharedCost = Math.max(0, sharedTotalCost - allocatedBaseline);
   const openUnits = preparedRows
     .filter((row) => !row.locked)
     .reduce((sum, row) => sum + Math.max(0, row.roundsPlayed - row.snapshotRoundUnits), 0);
   const unitPrice = openUnits > 0 ? remainingSharedCost / openUnits : 0;
-  let roundedOpenSharedTotal = 0;
+  const shares = allocateLargestRemainder(
+    preparedRows.filter(row => !row.locked).reverse().map(row => ({
+      key: row, amount: row.snapshotSharedAmount + unitPrice * Math.max(0, row.roundsPlayed - row.snapshotRoundUnits),
+    })),
+    allocatedBaseline - lockedSharedTotal + (openUnits > 0 ? remainingSharedCost : 0),
+  );
 
   const rows = preparedRows.map((row) => {
     if (row.locked) {
@@ -306,9 +310,7 @@ export function calculatePerRoundSettlement(event) {
     }
     const currentRoundUnits = Math.max(0, row.roundsPlayed - row.snapshotRoundUnits);
     const rawCurrentSharedDue = unitPrice * currentRoundUnits;
-    const currentSharedDue = Math.round(rawCurrentSharedDue);
-    const sharedDue = row.snapshotSharedAmount + currentSharedDue;
-    roundedOpenSharedTotal += currentSharedDue;
+    const sharedDue = shares.get(row);
     return {
       ...row,
       currentRoundUnits,
@@ -319,17 +321,6 @@ export function calculatePerRoundSettlement(event) {
       paid: Boolean(row.paymentExempt) || row.paymentRecorded,
     };
   });
-
-  const lastOpenIndex = rows.findLastIndex((row) => !row.locked && row.currentRoundUnits > 0);
-  const delta = openUnits > 0 ? Math.round(remainingSharedCost) - roundedOpenSharedTotal : 0;
-  if (lastOpenIndex >= 0 && delta !== 0) {
-    rows[lastOpenIndex] = {
-      ...rows[lastOpenIndex],
-      sharedDue: rows[lastOpenIndex].sharedDue + delta,
-      roundedDue: rows[lastOpenIndex].roundedDue + delta,
-      roundingDelta: delta,
-    };
-  }
 
   const personalExtrasTotal = rows.reduce((sum, row) => sum + Math.round(row.extraAmount), 0);
   const allocatedSharedTotal = rows.reduce((sum, row) => sum + Number(row.sharedDue || 0), 0);
@@ -366,8 +357,8 @@ export function completedRoundsByMember(queueMatches = [], queueMatchPlayers = [
 }
 
 export function calculateTimeSegmentedSettlement(event) {
-  const billableRows = event.attendance.filter((row) => row.arrived
-    && (billingUnits(row) > 0 || normalizedBillingPercentage(row.billingPercentage) === 0));
+  const billableRows = event.attendance.filter((row) => hasRecordedBill(row) || (row.arrived
+    && (billingUnits(row) > 0 || normalizedBillingPercentage(row.billingPercentage) === 0)));
   const preparedRows = billableRows.map((row) => prepareSettlementRow(row));
   const shares = new Map(preparedRows.map((row) => [row.memberId, {
     court: 0,
@@ -568,7 +559,7 @@ function prepareSettlementRow(row) {
 
 function distributeByPresence(rows, shares, intervalStart, intervalEnd, amount, bucket, startTime, eventEnd) {
   if (!(amount > 0) || intervalEnd <= intervalStart) return;
-  const active = rows.map((row) => {
+  const active = rows.filter((row) => row.arrived).map((row) => {
     const arrival = timelinePoint(row.arrivedAt || startTime, startTime);
     const departure = row.leftAt
       ? timelinePoint(row.leftAt, startTime, arrival)
@@ -876,7 +867,7 @@ function localIsoDate(date) {
 
 function billingUnits(row) {
   // A cached positive hours/weight must not undo an explicit zero share.
-  if (normalizedBillingPercentage(row.billingPercentage) === 0) return 0;
+  if (!row.arrived || normalizedBillingPercentage(row.billingPercentage) === 0) return 0;
   if (Number.isFinite(Number(row.hours)) && Number(row.hours) > 0) return Number(row.hours);
   if (Number.isFinite(Number(row.playedMinutes)) && Number(row.playedMinutes) > 0) {
     return billableHours(row.playedMinutes, row.billingPercentage ?? 100);

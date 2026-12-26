@@ -1034,6 +1034,9 @@ function EventControlCard({ clubName, clubSettings, courts, dashboard, event, is
         if (freshEvent.billingModel === "per_round" && freshSettlement.sharedTotalCost > 0 && freshSettlement.totalUnits <= 0) {
           throw new Error("ยังไม่มีเกมที่จบ ระบบจึงยังหารค่าส่วนกลางตามจำนวนรอบไม่ได้");
         }
+        if (freshSettlement.unallocatedSharedCost > 0 && !window.confirm(
+          `ยังมีค่าใช้จ่ายส่วนกลาง ${baht(freshSettlement.unallocatedSharedCost)} บาทที่หารไม่ได้ กรุณาตรวจเช็กชื่อและเวลา ต้องการจบรอบโดยไม่เรียกเก็บส่วนนี้หรือไม่?`
+        )) throw new Error("ยังไม่ได้จบรอบ กรุณาตรวจค่าใช้จ่าย");
         await finishEvent({
           clubId: mappedEvent.clubId,
           eventId: event.id,
@@ -1638,6 +1641,7 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
           }
 
           function updateDeparture(nextDeparture) {
+            if (nextDeparture && !row?.checkedIn && !window.confirm(`${participantName} ยังไม่ได้เช็กชื่อ ยืนยันเช็กชื่อและคิดเงินตั้งแต่ ${plannedArrival} ถึง ${nextDeparture} น.?`)) return;
             const exactCheckpoint = (event.shuttlecockCheckpoints || []).find((item) => item.time === nextDeparture);
             if (nextDeparture && (event.billingModel === "per_round" || (event.billingModel === "time_segmented" && !exactCheckpoint))) {
               const previousCheckpoints = (event.shuttlecockCheckpoints || [])
@@ -1706,6 +1710,8 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
 
           function toggleCheckIn(nextChecked) {
             if (!nextChecked) {
+              if (settlementRow?.locked) return window.alert("สรุปยอดแล้ว กรุณาตรวจบิลก่อนยกเลิกเช็กชื่อ");
+              if (row?.completedGames && !window.confirm(`${participantName} เล่นแล้ว ${row.completedGames} เกม ยืนยันยกเลิกเช็กชื่อและไม่นำมาหารเงิน?`)) return;
               return mutate(
                 () => updateAttendance({
                   clubId: event.clubId,
@@ -1745,16 +1751,14 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
           return (
             <fieldset disabled={personPending} aria-busy={personPending} className={`participant-controls-lock badminton-attendance-row ${checkedIn ? "is-checked-in" : ""} ${leftAt ? "has-left" : ""} ${settlementRow?.billingFinalized ? "is-billed" : ""} ${settlementRow?.paid && !settlementRow?.paymentExempt ? "is-paid" : ""}`} key={member.id}>
               <div className="badminton-player-identity">
-                <label className="badminton-check-in-box" title={leftAt ? `${participantName} กลับแล้ว` : `เช็กชื่อ ${participantName}`}><input aria-label={`เช็กชื่อ ${participantName}`} checked={checkedIn} disabled={Boolean(leftAt)} onChange={(changeEvent) => toggleCheckIn(changeEvent.target.checked)} type="checkbox" /><span aria-hidden="true"><Check size={14} /></span></label>
+                <label className="badminton-check-in-box" title={leftAt ? `${participantName} กลับแล้ว` : `เช็กชื่อ ${participantName}`}><input aria-label={`เช็กชื่อ ${participantName}`} checked={Boolean(row?.checkedIn)} disabled={Boolean(leftAt)} onChange={(changeEvent) => toggleCheckIn(changeEvent.target.checked)} type="checkbox" /><span aria-hidden="true"><Check size={14} /></span></label>
                 <b className="badminton-player-index">{playerIndex + 1}.</b>
                 <div className="badminton-player-name"><strong><GameHistoryButton dashboard={dashboard} memberId={member.id}>{participantName}</GameHistoryButton></strong>{personPending ? <span className="participant-pending" role="status">กำลังบันทึก…</span> : null}{lineName ? <span title={`LINE: ${lineName}`}>LINE: {lineName}</span> : null}</div>
                 {roundSkillLevel || member.skill_level ? <em className="badminton-skill-badge">{skillLabel(roundSkillLevel || member.skill_level)}</em> : null}
                 <button aria-label={`แก้ไขชื่อ ${participantName}`} className="badminton-member-edit-button" onClick={() => openMemberEditor(member)} type="button"><Pencil size={13} /></button>
                 {submittedByLineName ? <small className="badminton-signup-attribution" title={`ลงชื่อให้โดย LINE: ${submittedByLineName}`}>ลงชื่อให้โดย LINE: {submittedByLineName}</small> : null}
               </div>
-              <details className="roster-detail">
-                <summary>{leftAt ? "กลับแล้ว " + leftAt : checkedIn ? "มาแล้ว" : "ยังไม่มา"} · {row?.completedGames || 0} รอบ · เวลาและค่าใช้จ่าย</summary>
-              <div className={`badminton-player-cost-status ${leftAt ? "has-departure-status" : ""}`}>{leftAt ? <span className="participant-left-status">กลับแล้ว · {leftAt}<button onClick={() => { if (window.confirm(`ให้ ${participantName} กลับมาอยู่ในรายการรอเล่นต่อใช่ไหม?`)) updateDeparture(""); }} type="button">ยังไม่กลับ</button></span> : null}<div className={`badminton-player-billing-meta ${settlementRow?.locked ? "is-locked" : ""}`}>{event.billingModel === "per_round" ? <span className="badminton-round-count">{settlementRow?.roundsPlayed || 0} รอบ</span> : <select aria-label={`เปอร์เซ็นต์คิดเงิน ${participantName}`} onChange={(changeEvent) => updateBillingPercentage(changeEvent.target.value, changeEvent.currentTarget)} value={billingPercentage}>{BILLING_PERCENT_OPTIONS.map((percentage) => <option key={percentage} value={percentage}>{percentage}%</option>)}</select>}<small>{event.billingModel === "per_round" ? `เล่นแล้ว ${row?.completedGames || 0} รอบ` : `${formatPlayedDuration(playedMinutes)} · ${row?.completedGames || 0} รอบ`}</small><strong>{settlementRow?.paid && !settlementRow?.paymentExempt ? `จ่ายแล้ว ${baht(due)}` : settlementRow?.billingFinalized ? `สรุปแล้ว ${baht(due)}` : `ยังไม่สรุป · ≈ ${baht(due)}`} บาท</strong></div></div>
+              <div className={`badminton-player-cost-status ${leftAt ? "has-departure-status" : ""}`}>{leftAt ? <span className="participant-left-status">กลับแล้ว · {leftAt}<button onClick={() => { if (window.confirm(`ให้ ${participantName} กลับมาอยู่ในรายการรอเล่นต่อใช่ไหม?`)) updateDeparture(""); }} type="button">ยังไม่กลับ</button></span> : null}<div className={`badminton-player-billing-meta ${settlementRow?.locked ? "is-locked" : ""}`}>{event.billingModel === "per_round" ? <span className="badminton-round-count">{settlementRow?.roundsPlayed || 0} รอบ</span> : <select aria-label={`เปอร์เซ็นต์คิดเงิน ${participantName}`} onChange={(changeEvent) => updateBillingPercentage(changeEvent.target.value, changeEvent.currentTarget)} value={billingPercentage}>{BILLING_PERCENT_OPTIONS.map((percentage) => <option key={percentage} value={percentage}>{percentage}%</option>)}</select>}<small>{event.billingModel === "per_round" ? `เล่นแล้ว ${row?.completedGames || 0} รอบ` : `${formatPlayedDuration(playedMinutes)} · ${row?.completedGames || 0} รอบ`}</small><strong>{!row?.checkedIn && !settlementRow ? "ยังไม่เช็กชื่อ · ไม่คิดเงิน" : <>{settlementRow?.paid && !settlementRow?.paymentExempt ? `จ่ายแล้ว ${baht(due)}` : settlementRow?.billingFinalized ? `สรุปแล้ว ${baht(due)}` : `ยังไม่สรุป · ≈ ${baht(due)}`} บาท</>}</strong></div></div>
               <div className="badminton-player-controls">
                 <label><span>มา</span><select aria-label={`เวลามา ${participantName}`} value={plannedArrival} onChange={(changeEvent) => updateArrival(changeEvent.target.value)}>{arrivalOptions.map((time) => <option key={time} value={time}>{participantTimeLabel(time, event.startTime, event.endTime)}</option>)}</select></label>
                 <label><span>กลับ</span><select aria-label={`เวลากลับ ${participantName}`} value={leftAt} onChange={(changeEvent) => updateDeparture(changeEvent.target.value)}><option value="">อยู่จนจบรอบ</option>{departureOptions.map((time) => <option key={time} value={time}>{time}</option>)}</select></label>
@@ -1762,7 +1766,6 @@ function ParticipantsPanel({ context, dashboard, event, mutate, session, settlem
                 <button aria-label={`ลบ ${participantName}`} className="badminton-delete-button" onClick={removePlayer} type="button"><Trash2 size={17} /></button>
               </div>
               {charges.length ? <div className="badminton-member-charges">{charges.map((charge) => <span key={charge.id}>{charge.item_name} {baht(Number(charge.unit_price) * Number(charge.quantity))}{!isPaid ? <button aria-label={`ลบ ${charge.item_name}`} onClick={() => mutate(() => removeMemberExtraCharge(charge.id), `ลบ ${charge.item_name} แล้ว`)} type="button">×</button> : null}</span>)}</div> : null}
-              </details>
             </fieldset>
           );
         }) : <div className="badminton-empty">ไม่พบผู้เล่นตามตัวกรอง</div>}
@@ -1945,14 +1948,15 @@ function PricingPanel({ event, mutate, session, settlement }) {
   return (
     <section className="badminton-card badminton-pricing-card">
       <div className="badminton-card-title badminton-pricing-title"><Calculator size={20} /><div><h2>ค่าใช้จ่ายรวม</h2></div><strong>{baht(sharedCost)} บาท</strong></div>
-      <small>ร่วมจ่าย {settlement.rows.filter((row) => !row.paymentExempt && (event.billingModel === "per_round" ? row.roundsPlayed > 0 : row.playedMinutes > 0 && row.billingPercentage !== 0)).length} คน · สนาม {baht(courtCost)} · ลูก {baht(shuttleCost)} · อื่น ๆ {baht(otherCost)} บาท</small>
+      {settlement.unallocatedSharedCost > 0 && <p role="alert">ค่าใช้จ่ายส่วนกลางยังหารไม่ได้ {baht(settlement.unallocatedSharedCost)} บาท กรุณาตรวจเช็กชื่อ เวลา และวิธีหาร</p>}
+      <small>ร่วมคำนวณ {settlement.rows.filter((row) => row.arrived && (event.billingModel === "per_round" ? row.roundsPlayed > 0 : row.playedMinutes > 0 && row.billingPercentage !== 0)).length} คน · สนาม {baht(courtCost)} · ลูก {baht(shuttleCost)} · อื่น ๆ {baht(otherCost)} บาท</small>
       <div className="badminton-billing-method">
         <div><strong>วิธีคิดค่าใช้จ่าย</strong><span>{event.billingModel === "per_round" ? "หารค่าส่วนกลางตามจำนวนเกมที่เล่นจบ" : "หารค่าส่วนกลางตามช่วงเวลาที่อยู่จริง"}</span></div>
         <div aria-label="เลือกวิธีคิดค่าใช้จ่าย" role="group">
           <button className={event.billingModel !== "per_round" ? "is-active" : ""} disabled={event.status === "closed" || settlement.rows.some((row) => row.billingFinalized)} onClick={() => changeBillingModel("time_segmented")} type="button">ตามเวลา</button>
           <button className={event.billingModel === "per_round" ? "is-active" : ""} disabled={event.status === "closed" || settlement.rows.some((row) => row.billingFinalized)} onClick={() => changeBillingModel("per_round")} type="button">ตามจำนวนรอบ</button>
         </div>
-        {event.billingModel === "per_round" ? <small>จบแล้ว {event.completedGameCount} เกม · รวม {event.attendance.reduce((sum, row) => sum + Number(row.roundsPlayed || 0), 0)} รอบผู้เล่น{settlement.totalUnits > 0 ? ` · ประมาณ ${baht(settlement.unitPrice)} บาท/คน/รอบ` : " · ยังไม่มีเกมที่จบ"}</small> : null}
+        {event.billingModel === "per_round" ? <small>จบแล้ว {event.completedGameCount} เกม · รวม {settlement.totalUnits} รอบผู้เล่น{settlement.totalUnits > 0 ? ` · ประมาณ ${baht(settlement.unitPrice)} บาท/คน/รอบ` : " · ยังไม่มีเกมที่จบ"}</small> : null}
       </div>
       <div className="badminton-pricing-grid">
         <article className="badminton-price-box badminton-court-summary-box">
@@ -2046,7 +2050,7 @@ function SettlementPanel({ dashboard, context, event, mutate, previousOutstandin
   const previousTotal = previousRows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
   const collectionSummary = finalizedCollectionSummary(collectionRows, previousTotal);
   const paymentComplete = collectionSummary.paymentComplete;
-  const roundPaymentStatus = collectionSummary.finalizedCount < collectionSummary.collectableCount
+  const roundPaymentStatus = !collectionRows.length ? "ยังไม่มีรายการเรียกเก็บ" : collectionSummary.finalizedCount < collectionSummary.collectableCount
     ? `รอสรุปยอด ${collectionSummary.collectableCount - collectionSummary.finalizedCount} คน`
     : paymentComplete
       ? "ชำระครบแล้ว"
@@ -2132,6 +2136,15 @@ function SettlementPanel({ dashboard, context, event, mutate, previousOutstandin
     const row = billDraft.row;
     const previousBilledAmount = row.billingFinalized ? Number(row.billedAmount) : null;
     const saved = await mutate(async () => {
+      // Another device may have changed attendance while the amount dialog was open.
+      const latest = mapDashboardToEvent({ ...dashboard, ...await loadFinanceState(event.clubId, event.id) });
+      const current = calculateSettlement(latest).rows.find(entry => entry.memberId === row.memberId);
+      if (!current?.arrived || current.paymentExempt || current.paid ||
+          current.billingFinalized !== row.billingFinalized || current.roundedDue !== row.roundedDue ||
+          current.sharedDue !== row.sharedDue || current.extraAmount !== row.extraAmount ||
+          latest.shuttlecockCount !== event.shuttlecockCount) {
+        throw new Error("ข้อมูลเช็กชื่อหรือยอดเปลี่ยนแล้ว กรุณาปิดหน้าต่าง รีเฟรช และตรวจยอดอีกครั้ง");
+      }
       await finalizeMemberBill({
         clubId: event.clubId,
         eventId: event.id,
@@ -2286,6 +2299,8 @@ function SettlementPanel({ dashboard, context, event, mutate, previousOutstandin
           </div>
         </div>
         <div className="badminton-card-title badminton-payment-list-title"><WalletCards size={19} /><div><h2>ค่าใช้จ่ายรายคน</h2></div></div>
+        {event.attendance.filter(row => !row.arrived && (row.completedGames || row.extraCharges.length || row.billingFinalized)).map(row =>
+          <small role="alert" key={row.memberId}>{row.name} ยังไม่ได้เช็กชื่อ · เล่น {row.completedGames} เกม · {row.billingFinalized ? "คงยอดที่สรุปไว้" : "ไม่คิดเงิน"} กรุณาตรวจสอบ</small>)}
         <button className="badminton-primary" type="button" disabled={!collectionRows.length} onClick={() => {
           const missing = collectionRows.filter((row) => !row.billingFinalized);
           if (missing.length) { window.alert(`ยังสรุปยอดไม่ครบ ${missing.length} คน\n${missing.map((row) => row.name).join(", ")}\nกรุณาสรุปให้ครบก่อนส่งยอด`); return; }
@@ -2441,7 +2456,7 @@ function mapDashboardToEvent(dashboard) {
       removedBy: signup.removed_by || null,
       name: memberName(member) || "ไม่ทราบชื่อ",
       signupOrder: signupIndex + 1,
-      arrived: true,
+      arrived: Boolean(row?.arrived),
       checkedIn: Boolean(row?.arrived),
       weight: billingPercentage / 100,
       hours: weightedHours,
@@ -2501,8 +2516,6 @@ function mapDashboardToEvent(dashboard) {
       allocatedSharedCost: Number(snapshot.allocated_shared_cost) || 0,
       deferredSharedCost: Number(snapshot.deferred_shared_cost) || 0,
     })),
-    snapshotAllocatedSharedTotal: (dashboard.perRoundSnapshotAllocations || [])
-      .reduce((sum, allocation) => sum + Number(allocation.allocated_shared_amount || 0), 0),
     members: dashboard.members.map((member) => ({ id: member.id, name: memberName(member), lineName: member.display_name, nickname: member.nickname, aliases: member.aliases || [], role: member.role, lineUserId: member.line_user_id, active: member.active, paymentExempt: Boolean(member.payment_exempt), skillLevel: member.skill_level || null, playableSkillLevels: member.playable_skill_levels || [], allowLowerLevel: Boolean(member.allow_lower_level), allowHigherLevel: Boolean(member.allow_higher_level), createdAt: member.created_at })),
     signups: dashboard.signups.map((row) => ({ memberId: row.member_id, status: row.status, arrivalTime: row.arrival_time?.slice(0, 5) || "", note: row.note, createdAt: row.created_at, submittedByLineUserId: row.submitted_by_line_user_id || "", submittedByLineName: row.submitted_by_line_name || "", skillLevel: row.skill_level_snapshot || null, playableSkillLevels: row.playable_skill_levels_snapshot || [], allowLowerLevel: Boolean(row.allow_lower_level_snapshot), allowHigherLevel: Boolean(row.allow_higher_level_snapshot) })),
     attendance,

@@ -1055,3 +1055,40 @@ test("nextFridayIso formats the date in local time without UTC date drift", () =
   assert.equal(nextFridayIso(new Date(2026, 6, 23, 0, 15)), "2026-07-24");
   assert.equal(nextFridayIso(new Date(2026, 6, 24, 23, 55)), "2026-07-31");
 });
+
+for (const billingModel of ["legacy", "time_segmented", "per_round"]) {
+  test(billingModel + ": skip absent signups, retain departures and past payments", () => {
+    const player = { arrived: true, arrivedAt: "21:00", hours: 3, roundsPlayed: 2 };
+    const event = makeEvent({
+      billingModel, costs: [{amount: 300}], courtHourlyRate: 100, courts: [{startsAt: "21:00", endsAt: "00:00"}],
+      attendance: [
+        { ...player, memberId: "absent", arrived: false, extraCharges: [{unitPrice: 20}], snapshotSharedAmount: 30 },
+        { ...player, memberId: "departed", leftAt: "00:00" },
+        { ...player, memberId: "stayed" },
+      ],
+    });
+    assert.deepEqual(calculateSettlement(event).rows.map(r => r.roundedDue), [150, 150]);
+    event.attendance.push({ ...player, memberId: "previous", arrived: false, paid: true, paidAmount: 100 });
+    const result = calculateSettlement(event);
+    assert.equal(result.totalUnits, billingModel === "per_round" ? 4 : 6);
+    assert.deepEqual(result.rows.map(r => r.roundedDue), [100, 100, 100]);
+    assert.deepEqual(calculateSettlement({...event, attendance: event.attendance.slice(0,1)}).rows, []);
+  });
+  test(billingModel + ": small totals never produce negative shares", () => {
+    const result = calculateSettlement(makeEvent({
+      billingModel, costs: [{amount: 6}], courtHourlyRate: 2, courts: [{startsAt: "21:00", endsAt: "00:00"}],
+      attendance: Array.from({length:10}, (_, i) => ({memberId:String(i), arrived:true, arrivedAt:"21:00", hours:3, roundsPlayed:1})),
+    }));
+    assert.ok(result.rows.every(r => r.sharedDue === 0 || r.sharedDue === 1));
+    assert.equal(result.rows.reduce((sum,r) => sum + r.sharedDue, 0), 6);
+  });
+}
+
+test("per-round locked cost replaces only the corresponding snapshot", () => {
+  const result = calculateSettlement(makeEvent({billingModel:"per_round", costs:[{amount:500}], attendance:[
+    {memberId:"a", arrived:true, roundsPlayed:2, snapshotRoundUnits:1, snapshotSharedAmount:100, paid:true, paidAmount:200},
+    {memberId:"b", arrived:true, roundsPlayed:1, snapshotRoundUnits:1, snapshotSharedAmount:100},
+    {memberId:"c", arrived:true, roundsPlayed:1},
+  ]}));
+  assert.deepEqual(result.rows.map(r=>r.sharedDue),[200,100,200]);
+});

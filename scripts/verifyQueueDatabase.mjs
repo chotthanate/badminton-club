@@ -919,6 +919,29 @@ await check("preference edits are atomic, scoped to club and included in live op
   await assert.rejects(value("select public.operator_update_member_with_preferences($1,'{}'::jsonb,$2::uuid[]) as value",[ids[0],['99999999-0000-0000-0000-000000000001']]),/เลือกผู้เล่นอื่น/);
   await db.exec('rollback to foreign_preference');
 });
+await check("departure divides a completed game among checked-in members only", async()=>{
+  await db.query("update public.events set billing_model='per_round',shuttlecock_unit_price=90 where id=$1",[event]);
+  const match=await createManual(ids.slice(0,4));
+  await makePlaying(match,ids.slice(0,4));
+  await value("select public.finish_queue_match($1) as value",[match]);
+  await db.query("update public.queue_matches set started_at=public.event_local_instant(e.event_date,e.starts_at,'18:30'),ended_at=public.event_local_instant(e.event_date,e.starts_at,'18:50') from public.events e where e.id=$1 and queue_matches.id=$2",[event,match]);
+  await db.query("update public.attendance set arrived=false where event_id=$1 and member_id=$2",[event,ids[3]]);
+  await value("select public.snapshot_per_round_departure($1,$2,'20:00'::time,2) as value",[event,ids[0]]);
+  const allocations=(await db.query("select member_id,round_units from public.per_round_snapshot_allocations where event_id=$1 order by member_id",[event])).rows;
+  assert.deepEqual(allocations,ids.slice(0,3).map(member_id=>({member_id,round_units:1})));
+});
+await check("release ignores unchecked and missing attendance, includes departed players", async()=>{
+  await db.query("update public.attendance set arrived=false where event_id=$1 and member_id=$2",[event,ids[0]]);
+  await db.query("delete from public.attendance where event_id=$1 and member_id=$2",[event,ids[1]]);
+  await db.query("update public.attendance set left_at='20:00' where event_id=$1 and member_id=$2",[event,ids[2]]);
+  for(const id of [ids[0],...ids.slice(2)]) await db.query("insert into public.payments(club_id,event_id,member_id,amount,admin_confirmed_at,payment_status,recorded_by) values($1,$2,$3,95,now(),'awaiting',$4)",[club,event,id,owner]);
+  assert.equal(await value("select public.publish_event_bills($1) as value",[event]),30);
+  assert.equal(await value("select member_visible as value from public.payments where event_id=$1 and member_id=$2",[event,ids[0]]),false);
+});
+await check("per-round release needs no empty bills before any games", async()=>{
+  await db.query("update public.events set billing_model='per_round' where id=$1",[event]);
+  assert.equal(await value("select public.publish_event_bills($1) as value",[event]),0);
+});
 await check("release rejects incomplete bills, releases everyone atomically and preserves financial values", async()=>{
   await db.query("insert into public.payments(club_id,event_id,member_id,amount,admin_confirmed_at,payment_status,recorded_by) values($1,$2,$3,95,now(),'awaiting',$4)",[club,event,ids[0],owner]);
   assert.equal(await value("select member_visible as value from public.payments where event_id=$1 and member_id=$2",[event,ids[0]]),false);
