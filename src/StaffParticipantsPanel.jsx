@@ -79,8 +79,9 @@ export default function StaffParticipantsPanel({ dashboard, event, isTestMode = 
 
   async function toggleArrival(player) {
     const checked = Boolean(player.attendance?.arrived && !player.attendance?.left_at);
+    if (checked && player.attendance.checkin_locked) return window.alert("สรุปยอดแล้ว ไม่สามารถยกเลิกเช็กชื่อได้");
     if (checked && gameCounts.get(player.member.id) && !window.confirm("ผู้เล่นลงสนามแล้ว ยืนยันยกเลิกเช็กชื่อและไม่นำมาหารเงิน?")) return;
-    if (checked) return mutate(() => updateOperatorAttendance({ eventId: event.id, memberId: player.member.id, arrived: false }), `ยกเลิกเช็กชื่อ ${nameOf(player.member)} แล้ว`, { actionKey: `attendance:${player.member.id}` });
+    if (checked) return mutate(() => updateOperatorAttendance({ eventId: event.id, memberId: player.member.id, arrived: false }), `ยกเลิกเช็กชื่อ ${nameOf(player.member)} แล้ว`, { errorMode: "alert", actionKey: `attendance:${player.member.id}` });
     const planned = player.signup.arrival_time?.slice(0, 5) || event.startTime;
     const suggested = suggestArrivalTimeOnCheck({ eventDate: event.date, startTime: event.startTime, endTime: event.endTime, plannedArrival: planned });
     const arrivedAt = suggested && window.confirm(`เวลาปัจจุบันประมาณ ${participantTimeLabel(suggested, event.startTime, event.endTime)} น.\nอัปเดตเวลาเข้าจาก ${planned} ไหม?`) ? suggested : planned;

@@ -309,6 +309,30 @@ await check("unauthorized clients cannot read or mutate another club", async () 
   await db.exec("savepoint denied"); await assert.rejects(value("select public.load_queue_state($1) as value", [event]), /สิทธิ์/); await db.exec("rollback to denied");
   await assert.rejects(createManual(ids.slice(0,4)), /สิทธิ์/);
 });
+await check("staff cannot undo confirmed or paid check-ins even with stale state", async () => {
+  const staff = "10000000-0000-0000-0000-000000000002";
+  await db.query("insert into auth.users(id) values($1)", [staff]);
+  await db.query("insert into public.club_members(club_id,profile_id,display_name,role) values($1,$2,'Staff','staff')", [club,staff]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)", [staff]);
+  const read = () => value("select public.load_staff_dashboard($1) as value", [club]);
+  const locked = (state,id) => state.attendance.find(a => a.member_id === id).checkin_locked;
+  const undo = id => value("select public.operator_update_attendance($1,$2,false,null,null) as value",[event,id]);
+  assert.equal(locked(await read(),ids[0]),false);
+  await db.query(`insert into public.payments(club_id,event_id,member_id,amount,admin_confirmed_at,paid_at,payment_status,recorded_by)
+    values ($1,$2,$3,0,now(),null,'awaiting',$6),($1,$2,$4,220,now(),now(),'paid',$6),($1,$2,$5,90,null,null,'draft',$6)`,
+    [club,event,ids[0],ids[1],ids[2],owner]);
+  for (const id of ids.slice(0,2)) {
+    await db.exec("savepoint undo");
+    await assert.rejects(undo(id),/สรุปยอดแล้ว/);
+    await db.exec("rollback to undo");
+    assert.equal(await value("select arrived as value from public.attendance where event_id=$1 and member_id=$2",[event,id]),true);
+  }
+  const state=await read();
+  assert.deepEqual(ids.slice(0,3).map(id=>locked(state,id)),[true,true,false]);
+  assert.equal("payments" in state,false);
+  await undo(ids[2]);
+  assert.equal(await value("select arrived as value from public.attendance where event_id=$1 and member_id=$2",[event,ids[2]]),false);
+});
 await check("staff live state does not expose billing fields or LINE identifiers", async () => {
   const staff = '10000000-0000-0000-0000-000000000002';
   await db.query("insert into auth.users(id) values($1)", [staff]);
