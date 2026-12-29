@@ -39,7 +39,11 @@ export function createDemoRepository() {
     },
     async getStudentDetails(id){return {age:25,gender:"ไม่ระบุ",full_name:"ข้อมูลตัวอย่าง"};},
     async listFeedback(){return clone(feedback);},
-    async saveFeedback(rows){for(const row of rows){feedback=feedback.filter((f)=>!(f.session_id===row.session_id&&f.student_id===row.student_id));feedback.push({...row,id:crypto.randomUUID()});}},
+    async assignHomework(sessionId,text,ids,author){
+      const assignment_id=crypto.randomUUID();
+      feedback=[...ids.map(student_id=>({id:crypto.randomUUID(),assignment_id,session_id:sessionId,
+        student_id,improvements:text,created_by:author,homework_completed:false})),...feedback];
+    },
     async completeHomework(id,done){const row=feedback.find((r)=>r.id===id);if(row)row.homework_completed=done;},
     async updateStudentSkill(id,skill){const row=profiles.find((p)=>p.id===id);if(row)row.skillLevel=skill;},
     async listFundEntries(){return clone(fund);},
@@ -58,7 +62,11 @@ export function createDemoRepository() {
     },
     async listProfiles() { return clone(profiles); },
     async listLibrary(){return clone(library);},
-    async createTopic(value){library.unshift({...clone(value),id:crypto.randomUUID()});},
+    async createTopic(value){const topic={...clone(value),id:crypto.randomUUID()};library.unshift(topic);return clone(topic);},
+    async createClassTopic(sessionId,value){
+      const topic=await this.createTopic(value);
+      await this.copyTopics(sessionId,[topic.id]);
+    },
     async copyTopics(id,ids){
       const session=sessions.find(s=>s.id===id);
       if(!session || session.lessons.some(t=>ids.includes(t.sourceTopic||t.id)))throw new Error("กรุณาตรวจหัวข้ออีกครั้ง");
@@ -77,7 +85,7 @@ export function createDemoRepository() {
       })));
     },
     async createSession(input) {
-      const session = { ...input, id: crypto.randomUUID(), teacherIds: input.teacherId ? [input.teacherId] : [], status: input.draft ? "draft" : "open", registrations: [], purchases: [], lessons: snapshots(input.topicIds) };
+      const session = { ...input, id: crypto.randomUUID(), teacherIds: input.teacherIds ?? (input.teacherId ? [input.teacherId] : []), status: input.draft ? "draft" : "open", registrations: [], purchases: [], lessons: snapshots(input.topicIds) };
       sessions = [session, ...sessions];
       return clone(session);
     },

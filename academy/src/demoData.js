@@ -7,9 +7,9 @@ const isoDate = (offset = 0) => {
 
 export const demoProfiles = [
   { id: "admin-1", username: "admin", displayName: "แอดมิน", role: "admin" },
-  { id: "student-1", username: "nam", displayName: "น้องน้ำ", role: "student", lineConnected: true },
-  { id: "student-2", username: "punn", displayName: "น้องปัน", role: "student", lineConnected: false },
-  { id: "student-3", username: "august", displayName: "น้องออกัส", role: "student", lineConnected: true },
+  { id: "student-1", username: "nam", skillLevel:"N", displayName: "น้องน้ำ", role: "student", lineConnected: true },
+  { id: "student-2", username: "punn", skillLevel:"N", displayName: "น้องปัน", role: "student", lineConnected: false },
+  { id: "student-3", username: "august", skillLevel:"BG", displayName: "น้องออกัส", role: "student", lineConnected: true },
   { id: "student-4", username: "ing", displayName: "น้องอิง", role: "student", lineConnected: true },
   { id: "teacher-1", username: "coach", displayName: "ครูบอย", role: "teacher", roles:["teacher","student"] },
 ];

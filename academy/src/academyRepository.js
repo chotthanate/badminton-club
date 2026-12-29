@@ -116,9 +116,26 @@ export function createAcademyRepository() {
       const {error}=await assertClient().rpc("academy_update_account_roles",{p_user_id:account.id,p_display_name:account.displayName,p_roles:account.roles});
       if(error)throw error;
     },
-    async listFeedback() { const {data,error}=await assertClient().from("academy_feedback").select("*").order("updated_at",{ascending:false});if(error)throw error;return data; },
-    async saveFeedback(rows) {if(!rows.length)return;const {error}=await assertClient().from("academy_feedback").upsert(rows,{onConflict:"session_id,student_id"});if(error)throw error;},
-    async completeHomework(id,completed) {const {error}=await assertClient().rpc("academy_complete_homework",{p_feedback_id:id,p_completed:completed});if(error)throw error;},
+    async listFeedback(){
+      const [old,tasks]=await Promise.all([
+        assertClient().from("academy_feedback").select("*").order("updated_at",{ascending:false}),
+        assertClient().from("academy_homework").select("*").order("created_at",{ascending:false})
+      ]);
+      if(old.error||tasks.error)throw old.error||tasks.error;
+      return [...tasks.data,...old.data];
+    },
+    async assignHomework(sessionId,text,ids){
+      const assignment_id=crypto.randomUUID();
+      const rows=ids.map(student_id=>({assignment_id,student_id,session_id:sessionId,improvements:text}));
+      const {error}=await assertClient().from("academy_homework").insert(rows);
+      if(error)throw error;
+    },
+    async completeHomework(id,completed,assignmentId) {
+      const {error}=assignmentId
+        ? await assertClient().from("academy_homework").update({homework_completed:completed}).eq("id",id).select("id").single()
+        : await assertClient().rpc("academy_complete_homework",{p_feedback_id:id,p_completed:completed});
+      if(error)throw error;
+    },
     async updateStudentSkill(id,skill) {const {error}=await assertClient().rpc("academy_update_student_skill",{p_student_id:id,p_skill:skill});if(error)throw error;},
     async listFundEntries() {const {data,error}=await assertClient().from("academy_fund_entries").select("*,invoice:academy_invoices(student_id,student:academy_profiles(display_name),session:academy_sessions(session_date))").order("created_at",{ascending:false});if(error)throw error;return data;},
     async recordFundMovement(kind,amount,description) {const {error}=await assertClient().rpc("academy_record_fund_movement",{p_kind:kind,p_amount_satang:amount,p_description:description});if(error)throw error;},
@@ -154,7 +171,12 @@ export function createAcademyRepository() {
       return data;
     },
     async createTopic({title,description,kpis}) {
-      const {error}=await assertClient().from("academy_lesson_library").insert({title,description,kpis});
+      const {data,error}=await assertClient().from("academy_lesson_library").insert({title,description,kpis}).select("id,title,description,kpis").single();
+      if(error)throw error;
+      return data;
+    },
+    async createClassTopic(sessionId,{title,description,kpis}){
+      const {error}=await assertClient().rpc("academy_create_class_topic",{p_session:sessionId,p_title:title,p_description:description,p_kpis:kpis});
       if(error)throw error;
     },
     async copyTopics(sessionId, ids) {
@@ -206,17 +228,12 @@ export function createAcademyRepository() {
         throw new Error("ตรวจการเข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
       }
       const { data, error } = await client.from("academy_sessions").insert({
-        initial_topics:input.topicIds || [], session_date: input.date, starts_at: startsAt, ends_at: endsAt, venue_id: input.venueId, venue: input.venue,
+        initial_teachers:input.teacherIds ?? (input.teacherId?[input.teacherId]:[]), initial_topics:input.topicIds || [], session_date: input.date, starts_at: startsAt, ends_at: endsAt, venue_id: input.venueId, venue: input.venue,
         service_fee_satang: input.serviceFeeSatang, court_cost_satang: input.courtCostSatang, status: input.draft ? "draft" : "open",
       }).select().single();
       if(error?.code==="42501")throw new Error("บัญชีนี้ไม่มีสิทธิเปิดคลาส กรุณาตรวจบทบาทแอดมินแล้วลองใหม่");
       if(error)throw error;
-      let teacherAssignmentFailed=false;
-      if (input.teacherId) {
-        const { error: teacherError } = await client.from("academy_session_teachers").insert({ session_id: data.id, teacher_id: input.teacherId });
-        teacherAssignmentFailed=Boolean(teacherError);
-      }
-      return {...mapSession({ ...data, registrations: [], purchases: [], lesson_topics: [] }),teacherAssignmentFailed};
+      return mapSession(data);
     },
     async updateSessionCosts(sessionId, input) {
       const { error } = await assertClient().rpc("academy_save_class_costs", {

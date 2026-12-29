@@ -496,3 +496,18 @@ textarea:focus { border-color: #52a88d; box-shadow: 0 0 0 3px rgba(44,145,113,.1
   .topic-actions>div {width:100%}
   .topic-actions button {flex:1}
 }
+
+.assignment {display:grid;gap:12px}
+.assignment h2,.library-item p {margin:4px 0}
+.recipient-list {border:0;margin:0;padding:0;min-width:0}
+.recipient-scroll {max-height:49dvh;overflow:auto;overscroll-behavior:contain;margin:8px 0 14px}
+.check-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+.check-grid label,.group-check {display:flex;flex-direction:row;align-items:center;gap:8px;min-height:44px;padding:6px;overflow-wrap:anywhere;cursor:pointer}
+.group-check {background:#e8f5ef;color:#105640;border-radius:10px;padding-inline:10px}
+.recipient-list input[type=checkbox] {width:21px;height:21px;min-height:0;flex:none;accent-color:#096449}
+.topic-kinds {display:flex;background:#edf4ef;padding:4px;border-radius:14px;margin:10px 0}
+.topic-kinds button {flex:1;border:0;border-radius:11px;font-weight:700;background:transparent;color:#285744;min-height:42px}
+.topic-kinds button[aria-pressed=true] {color:white;background:#096449}
+.class-back {display:flex;align-items:center;min-height:42px;padding:4px 0;color:#126848;background:transparent;border:0;font-weight:700}
+.modal-backdrop {grid-template-columns:minmax(0,1fr)}
+.modal {max-height:calc(100dvh - 36px)}

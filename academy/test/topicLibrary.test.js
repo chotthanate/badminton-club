@@ -26,3 +26,29 @@ test("teachers attending as students share court, water and personal purchases o
     purchases:[{studentId:"b",unitPriceSatang:1000,quantity:2}]});
   assert.deepEqual(preview.rows.map(r=>r.totalSatang),[10501,7500]);
 });
+
+test("practice can be created from a class and reused without KPI or score rows",async()=>{
+  const repo=createDemoRepository();
+  await repo.createClassTopic("session-1",{title:"Footwork",description:"Warm up",kpis:[]});
+  const [topic]=await repo.listLibrary();
+  const sessions=await repo.listSessions();
+  const list=topicCatalog([topic],sessions);
+  assert.equal(list.find(t=>t.id===topic.id).dates.length,1);
+  assert.ok(list.some(t=>t.previous && !t.kpis.length));
+  const created=await repo.createSession({teacherIds:["a","b"],topicIds:[topic.id]});
+  assert.deepEqual(created.teacherIds,["a","b"]);
+  assert.deepEqual(created.lessons[0].kpis,[]);
+});
+
+test("group assignments retain earlier work and completion remains personal",async()=>{
+  const repo=createDemoRepository();
+  const ids=Array.from({length:30},(_,i)=>"student-"+i);
+  await repo.assignHomework("s","Practice",ids,"teacher");
+  const [first]=await repo.listFeedback();
+  await repo.completeHomework(first.id,true);
+  await repo.assignHomework("s","Practice",ids.slice(0,10),"teacher");
+  const items=await repo.listFeedback();
+  assert.equal(items.length,40);
+  assert.equal(new Set(items.map(item=>item.assignment_id)).size,2);
+  assert.deepEqual(items.filter(row=>row.homework_completed).map(row=>row.id),[first.id]);
+});
