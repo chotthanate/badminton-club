@@ -1,5 +1,5 @@
 export function studentRecords(sessions,studentId){
- return sessions.flatMap((session)=>session.registrations.filter((r)=>r.studentId===studentId).map((registration)=>{
+ return sessions.flatMap((session)=>session.registrations.filter((r)=>r.participationRole!=="teacher"&&r.studentId===studentId).map((registration)=>{
   const minutes=(time)=>{const [h,m]=String(time || "00:00").split(":").map(Number);return h*60+m;};
   let duration=minutes(session.endTime)-minutes(session.startTime);if(duration<0)duration+=1440;
   return {...registration,session,hours:registration.attendance==='present'&&registration.status!=='cancelled'?Number(registration.attendedMinutes ?? duration)/60:0};

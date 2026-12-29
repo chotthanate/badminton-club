@@ -1041,6 +1041,36 @@ await check("Academy multi-student payments and fund receipts remain atomic and 
   await db.query("insert into public.academy_attendance(session_id,student_id,status) values($1,$2,'present')",[session,id]);
  }
  await db.query("select public.academy_add_teacher_drink($1,$2,$3,1)",[session,teacher,product]);
+ await db.exec("savepoint teaching");
+ await db.query("update public.academy_profiles set roles=array['student','teacher'] where user_id in ($1,$2)",students.slice(1));
+ await db.exec("set local role authenticated");
+ const topic=await value("insert into public.academy_lesson_library(title,kpis) values('test',jsonb_build_array(jsonb_build_object('name','drive','maximum',12))) returning id as value");
+ const lessonSession=await value("insert into public.academy_sessions(session_date,starts_at,ends_at,status,created_by,initial_topics,service_fee_satang,court_cost_satang) values(current_date+3,now()+interval '3 days',now()+interval '3 days 2 hours','open',$1,array[$2::uuid],5000,9000) returning id as value",[owner,topic]);
+ assert.equal(Number(await value("select maximum_score as value from public.academy_kpis k join public.academy_lesson_topics t on t.id=k.lesson_topic_id where t.session_id=$1",[lessonSession])),12);
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[teacher]);
+ await db.exec("savepoint not_assigned");
+ await assert.rejects(db.query("select public.academy_copy_topics($1,array[$2::uuid])",[session,topic]),/ไม่สามารถเพิ่ม/);
+ await db.exec("rollback to not_assigned");
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+ await db.query("insert into public.academy_session_teachers(session_id,teacher_id) values($1,$2)",[session,teacher]);
+ await db.query("select set_config('request.jwt.claim.sub',$1,true)",[teacher]);
+ await db.query("select public.academy_copy_topics($1,array[$2::uuid])",[session,topic]);
+ assert.equal(await value("select count(*)::int as value from public.academy_lesson_topics where session_id=$1",[session]),1);
+ for(const [i,id] of students.entries()){
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[id]);
+  if(!i){
+   assert.equal(await value("select count(*)::int as value from public.academy_lesson_library"),0);
+   await db.exec('savepoint forged');
+   await assert.rejects(db.query("insert into public.academy_registrations(session_id,student_id,participation_role) values($1,$2,'teacher')",[lessonSession,id]),/ไม่มีสิทธิ/);
+   await db.exec('rollback to forged');
+  }
+  await db.query("insert into public.academy_registrations(session_id,student_id,participation_role,tuition_waived) values($1,$2,$3,true)",[lessonSession,id,i===2?'teacher':'student']);
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+  await db.query("insert into public.academy_attendance(session_id,student_id,status) values($1,$2,'present')",[lessonSession,id]);
+ }
+ await value('select public.academy_finalize_session_billing($1) as value',[lessonSession]);
+ assert.deepEqual((await db.query('select total_satang from public.academy_invoices where session_id=$1 order by student_id',[lessonSession])).rows.map(r=>Number(r.total_satang)),[9500,4500]);
+ await db.exec("rollback to teaching");
  await db.exec("savepoint water_total");
  await db.query("update public.academy_sessions set session_date=(now() at time zone 'Asia/Bangkok')::date where id=$1",[session]);
  for(const amount of [0,2001,2001])await db.query("select public.academy_save_class_costs($1,5000,9000,$2)",[session,amount]);

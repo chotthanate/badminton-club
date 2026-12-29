@@ -1,3 +1,4 @@
+import {topicCatalog} from "./lessonLibrary.js";
 import { demo, demoBuild, classHome } from "./demoMode.js";
 import { classHistory, pendingBillingSessions, selectWorkingSession } from "./sessionWork.js";
 import { buildSessionSchedule, todayIso } from "./sessionSchedule.js";
@@ -24,8 +25,8 @@ const DEFAULT_VENUE = "สนามแบดมินตันเขาน้อ
 const isDemo = demo.enabled;
 const repository = isDemo ? createDemoRepository() : createAcademyRepository();
 const NAV = {
-  admin: [["dashboard", "คลาส", CalendarDays], ["players", "เช็กชื่อ", Users], ["classes", "เนื้อหา", BookOpen], ["students", "นักเรียน", GraduationCap], ["finance", "การเงิน", Wallet]],
-  teacher: [["dashboard", "คลาส", CalendarDays], ["classes", "เนื้อหา", BookOpen], ["players", "เช็กชื่อ", Users], ["students", "นักเรียน", GraduationCap]],
+  admin: [["dashboard", "คลาส", CalendarDays], ["players", "เช็กชื่อ", Users], ["library", "เนื้อหา", BookOpen], ["students", "นักเรียน", GraduationCap], ["finance", "การเงิน", Wallet]],
+  teacher: [["dashboard", "คลาส", CalendarDays], ["library", "เนื้อหา", BookOpen], ["players", "เช็กชื่อ", Users], ["students", "นักเรียน", GraduationCap]],
   student: [["classes", "คลาส", CalendarDays], ["payments", "ชำระเงิน", CreditCard], ["profile", "โปรไฟล์", UserRound]],
 };
 
@@ -37,6 +38,7 @@ function useAcademyData(user) {
     const currentRevision = ++revision.current;
     const requests = {
       sessions: repository.listSessions(),
+      library: user.role==="student" ? Promise.resolve([]) : repository.listLibrary(),
       profiles: repository.listProfiles(),
       products: repository.listProducts(),
       invoices: user.role === "student" ? repository.listInvoices(user.id) : Promise.resolve([]),
@@ -93,7 +95,7 @@ export default function AppV2() {
   );
   if (needsRegistration && roles.length === 1) return registration;
   const nav = NAV[currentRole] || NAV.student;
-  const activeTab = tab === "settings" ? "settings" : currentRole === "admin" && ["payments", "fund"].includes(tab) ? tab : nav.some(([key]) => key === tab) ? tab : nav[0][0];
+  const activeTab = tab === "classes" ? "classes" : tab === "settings" ? "settings" : currentRole === "admin" && ["payments", "fund"].includes(tab) ? tab : nav.some(([key]) => key === tab) ? tab : nav[0][0];
   const notify = (message) => { setNotice(message); window.setTimeout(() => setNotice(""), 3200); };
   const returnToLogin=async(message)=>{
     setLoginNotice(message);
@@ -110,7 +112,7 @@ export default function AppV2() {
     }
   };
   const switchRole = async (role) => {
-    if (isDemo) { setViewRole(null); setUser(await repository.getCurrentUser(role)); }
+    if (isDemo) { if(role==="student" && user.role==="teacher")setViewRole("student"); else {setViewRole(null); setUser(await repository.getCurrentUser(role));} }
     else if (roles.includes(role)) setViewRole(role);
     else return;
     setTab(NAV[role][0][0]);
@@ -154,7 +156,7 @@ export default function AppV2() {
     </header>
     {needsRegistration ? registration : <>
       <main><AcademyPage key={`${user.id}:${currentRole}`} tab={activeTab} onTab={setTab} user={activeUser} notify={notify} onAccountSaved={onAccountSaved} onSessionExpired={()=>returnToLogin("เซสชันหมดอายุ กรุณาเข้าสู่ระบบแล้วเปิดคลาสอีกครั้ง")}/></main>
-      <nav className="bottom-nav detailed-nav" style={{gridTemplateColumns:`repeat(${nav.length}, minmax(0,1fr))`}}>{nav.map(([key, label, Icon]) => <button key={key} className={activeTab === key || (key === "finance" && ["payments", "fund"].includes(activeTab)) ? "active" : ""} onClick={() => setTab(key)}><Icon/><span>{label}</span></button>)}</nav>
+      <nav className="bottom-nav detailed-nav" style={{gridTemplateColumns:`repeat(${nav.length}, minmax(0,1fr))`}}>{nav.map(([key, label, Icon]) => <button key={key} className={activeTab === key || (key==="dashboard" && activeTab==="classes") || (key === "finance" && ["payments", "fund"].includes(activeTab)) ? "active" : ""} onClick={() => setTab(key)}><Icon/><span>{label}</span></button>)}</nav>
     </>}
     {notice && <div className="toast"><Check/> {notice}</div>}
   </div>;
@@ -177,7 +179,7 @@ function AcademyPage({ tab, user, notify, onAccountSaved, onSessionExpired, onTa
   if(tab === "settings")return <AccountSettings user={user} repository={repository} onSaved={onAccountSaved} notify={notify}/>;
   if (data.loading) return <section className="loading-card">กำลังโหลดข้อมูล Badminton Class…</section>;
   const needed = {
-    dashboard: ["sessions"], players: ["sessions"], classes: ["sessions"],
+    library:["sessions","library"], dashboard: ["sessions"], players: ["sessions"], classes: ["sessions"],
     finance: ["sessions", "profiles", "products"], payments: ["paymentOptions"],
     students: ["profiles"], profile: ["sessions", "feedback"],
   };
@@ -185,10 +187,12 @@ function AcademyPage({ tab, user, notify, onAccountSaved, onSessionExpired, onTa
   const feedback = data.feedback.map((item) => ({
     ...item, authorName: data.profiles.find((profile) => profile.id === item.created_by)?.displayName,
   }));
-  const props = { ...data, feedback, sessions, user, notify, session, selectedId, setSelectedId, openSession };
+  const catalog=topicCatalog(data.library || [],sessions);
+  const props = { ...data, catalog, feedback, sessions, user, notify, session, selectedId, setSelectedId, openSession };
   let content;
   if (failure) content = <section className="empty-state"><h2>โหลดข้อมูลหน้านี้ไม่สำเร็จ</h2><p>{data.errors[failure]}</p><button onClick={data.reload}>ลองอีกครั้ง</button></section>;
   else if (tab === "fund") content = <FundPage repository={repository} notify={notify}/>;
+  else if (tab==="library" && user.role!=="student") content=<Library {...props}/>;
   else if (tab === "dashboard") content = <ClassList {...props} onSessionExpired={onSessionExpired}/>;
   else if (tab === "players") content = <TodayPlayers {...props}/>;
   else if (tab === "classes") content = <Classes {...props}/>;
@@ -229,7 +233,7 @@ function classStatusLabel(item) {
   return classStatus[item.status];
 }
 
-function ClassList({sessions, openSession, user, venues, profiles, reload, notify, onSessionExpired}) {
+function ClassList({catalog,sessions, openSession, user, venues, profiles, reload, notify, onSessionExpired}) {
   const [showCreate, setShowCreate] = useState(false);
   const {first,current,history,future} = classHistory(sessions,todayIso());
   const card = (item) => {
@@ -249,7 +253,7 @@ function ClassList({sessions, openSession, user, venues, profiles, reload, notif
     {first ? card(first) : <div className="empty-state">ยังไม่มีคลาส</div>}
     {future.length>0 && <><h3>คลาสถัดไป</h3>{future.map(card)}</>}
     {history.length>0 && <><h3>ประวัติคลาส</h3>{history.map(card)}</>}
-    {showCreate && <CreateSessionModal onSessionExpired={onSessionExpired} venues={venues} teachers={profiles.filter((profile) => (profile.roles||[profile.role]).includes("teacher"))} onClose={() => setShowCreate(false)} onCreateVenue={async (name) => { const created = await repository.createVenue({ name }); await reload(); return created; }} onCreated={async (value) => { const created = await repository.createSession(value); setShowCreate(false); await reload(); openSession(created.id,"classes"); notify(created.teacherAssignmentFailed ? "สร้างคลาสแล้ว แต่บันทึกผู้สอนไม่สำเร็จ" : created.status==="draft"?"สร้างคลาสแล้ว ยังไม่เปิดลงชื่อ":"สร้างคลาสและเปิดลงชื่อแล้ว"); }}/>}
+    {showCreate && <CreateSessionModal catalog={catalog} onSessionExpired={onSessionExpired} venues={venues} teachers={profiles.filter((profile) => (profile.roles||[profile.role]).includes("teacher"))} onClose={() => setShowCreate(false)} onCreateVenue={async (name) => { const created = await repository.createVenue({ name }); await reload(); return created; }} onCreated={async (value) => { const created = await repository.createSession(value); setShowCreate(false); await reload(); openSession(created.id,"classes"); notify(created.teacherAssignmentFailed ? "สร้างคลาสแล้ว แต่บันทึกผู้สอนไม่สำเร็จ" : created.status==="draft"?"สร้างคลาสแล้ว ยังไม่เปิดลงชื่อ":"สร้างคลาสและเปิดลงชื่อแล้ว"); }}/>}
   </section>;
 }
 
@@ -287,8 +291,8 @@ function TodayPlayers({ sessions, session, selectedId, setSelectedId, profiles, 
                   mutate(() => repository.setAttendance(session.id, entry.studentId, checked ? "present" : "absent"),
                     checked ? `เช็กชื่อ ${entry.name} แล้ว` : `ยกเลิกเช็กชื่อ ${entry.name} แล้ว`);
                 }}/>
-              <strong>{entry.name}</strong>
-              <small>{present ? entry.source === "walk_in" ? "หน้างาน" : "มาเรียน" : locked ? "ขาด" : "ยังไม่เช็ก"}</small>
+              <strong>{entry.name}{entry.participationRole==="teacher"?" · ผู้สอน":entry.tuitionWaived?" · ยกเว้นค่าเรียน":""}</strong>
+              <small>{present ? entry.participationRole==="teacher" ? "มาสอน" : entry.source === "walk_in" ? "หน้างาน" : "มาเรียน" : locked ? "ขาด" : "ยังไม่เช็ก"}</small>
             </label>
           </div>;
         })}</div>
@@ -300,7 +304,8 @@ function TodayPlayers({ sessions, session, selectedId, setSelectedId, profiles, 
   </section>;
 }
 
-function Classes({ sessions, session, selectedId, setSelectedId, feedback, user, reload, notify }) {
+function Classes({ catalog, sessions, session, selectedId, setSelectedId, feedback, user, reload, notify }) {
+  const [pick,setPick]=useState(false);
   const [showLesson, setShowLesson] = useState(false);
   const [showHomework,setShowHomework] = useState(false);
   const isStaff = user.role === "admin" || (user.role === "teacher" && session && assignedTeacher(session, user.id));
@@ -315,7 +320,8 @@ function Classes({ sessions, session, selectedId, setSelectedId, feedback, user,
     catch { window.prompt("คัดลอกลิงก์ลงชื่อ", url.href); }
   }
   const action = <SessionContext sessions={sessions} value={session?.id || selectedId} onChange={setSelectedId}/>;
-  return <section className="page compact-page"><PageTitle title={user.role==="student"?"คลาส":"เนื้อหา"} action={action}/>{session ? <>{user.role==="admin" && session.status==="draft" && <button className="primary" onClick={()=>{if(window.confirm("เปิดลงชื่อคลาส "+formatDate(session.date)+" ใช่ไหม?")) void mutate(()=>repository.openSession(session.id),"เปิดลงชื่อแล้ว");}}>เปิดลงชื่อ</button>}{!isDemo && user.role === "admin" && session.status === "open" && session.date >= todayIso() && <button onClick={copySignup}>คัดลอกลิงก์ลงชื่อ</button>}{user.role === "student" && <StudentSignup session={session} user={user} onDone={reload}/>}<div className="lesson-toolbar"><div><strong>เนื้อหาในคลาสนี้</strong><span>{session.lessons?.length || 0} หัวข้อ</span></div>{isStaff && <button className="small" onClick={()=>setShowHomework(true)}>การบ้าน</button>}{isStaff && <button className="primary small" onClick={() => setShowLesson(true)}><Plus/> เพิ่มหัวข้อเรียน</button>}</div><div className="lesson-grid">{(session.lessons || []).map((lesson) => <LessonCard key={lesson.id} lesson={lesson} students={session.registrations.filter((entry) => entry.status === "registered" && entry.attendance === "present")} editable={isStaff} onSave={(kpis) => mutate(() => repository.saveLessonScores(session.id, lesson.id, kpis), "บันทึกคะแนนแล้ว")}/>)}{!session.lessons?.length && <div className="empty-state lesson-empty">ยังไม่มีหัวข้อเรียนในคลาสนี้</div>}</div></> : <div className="empty-state">ยังไม่มีคลาส</div>} {showLesson && session && <LessonModal onClose={() => setShowLesson(false)} onSave={(value) => mutate(async () => { await repository.addLesson(session.id, value); setShowLesson(false); }, "เพิ่มหัวข้อเรียนแล้ว")}/>}</section>;
+  return <section className="page compact-page">{action}
+    {pick && session && <ImportTopics session={session} catalog={catalog} close={()=>setPick(false)} reload={reload} notify={notify}/>}{session ? <>{user.role==="admin" && session.status==="draft" && <button className="primary" onClick={()=>{if(window.confirm("เปิดลงชื่อคลาส "+formatDate(session.date)+" ใช่ไหม?")) void mutate(()=>repository.openSession(session.id),"เปิดลงชื่อแล้ว");}}>เปิดลงชื่อ</button>}{!isDemo && user.role === "admin" && session.status === "open" && session.date >= todayIso() && <button onClick={copySignup}>คัดลอกลิงก์ลงชื่อ</button>}{(user.role==="student" || (session.status==="open" && user.roles?.includes("teacher") && user.roles.includes("student") && (isDemo || user.registrationComplete))) && <StudentSignup session={session} user={user} onDone={reload}/>}{isStaff && !["cancelled","finalized"].includes(session.status) && <button className="secondary" onClick={()=>setPick(true)}><BookOpen/> เลือกจากคลังเนื้อหา</button>}<div className="lesson-toolbar topic-actions"><div><strong>เนื้อหาในคลาสนี้</strong><span>{session.lessons?.length || 0} หัวข้อ</span></div>{isStaff && <button className="secondary small" onClick={()=>setShowHomework(true)}>การบ้าน</button>}{isStaff && <button className="primary small" onClick={() => setShowLesson(true)}><Plus/> เพิ่มหัวข้อเรียน</button>}</div><div className="lesson-grid">{(session.lessons || []).map((lesson) => <LessonCard key={lesson.id} lesson={lesson} students={session.registrations.filter((entry) => entry.participationRole!=="teacher" && entry.status === "registered" && entry.attendance === "present")} editable={isStaff} onSave={(kpis) => mutate(() => repository.saveLessonScores(session.id, lesson.id, kpis), "บันทึกคะแนนแล้ว")}/>)}{!session.lessons?.length && <div className="empty-state lesson-empty">ยังไม่มีหัวข้อเรียนในคลาสนี้</div>}</div></> : <div className="empty-state">ยังไม่มีคลาส</div>} {showLesson && session && <LessonModal onClose={() => setShowLesson(false)} onSave={(value) => mutate(async () => { await repository.addLesson(session.id, value); setShowLesson(false); }, "เพิ่มหัวข้อเรียนแล้ว")}/>}</section>;
 }
 
 function LessonCard({ lesson, students, editable, onSave }) {
@@ -388,6 +394,8 @@ function StudentProfile({sessions,invoices,user,feedback,reload,paymentOptions})
 
 function StudentSignup({session,user,onDone}) {
   const registration=session.registrations.find((entry)=>entry.studentId===user.id && entry.status==="registered");
+  const dual=user.roles?.includes("teacher") && user.roles.includes("student");
+  const [participation,setParticipation]=useState("");
   const [choosing,setChoosing]=useState(false);
   const [arrival,setArrival]=useState("");
   const [busy,setBusy]=useState(false);
@@ -410,27 +418,32 @@ function StudentSignup({session,user,onDone}) {
     saving.current=true;setBusy(true);setError("");
     try{
       if(registration)await repository.cancelRegistration(session.id,user.id);
-      else await repository.register(session.id,user,arrival);
+      else await repository.register(session.id,user,arrival,dual?participation:"student");
       setChoosing(false);
       await onDone();
     }catch(caught){setError(caught.message);}
     finally{saving.current=false;setBusy(false);}
   };
   return <div className="student-signup">
-    {registration?.arrivalTime && <span>เวลาที่มาเรียน {registration.arrivalTime} น.</span>}
+    {registration && dual && <strong>{registration.participationRole==="teacher"?"ผู้สอน":registration.tuitionWaived?"นักเรียน · ยกเว้นค่าเรียน":"นักเรียน"}</strong>}
+    {registration?.arrivalTime && <span>เวลาที่มา {registration.arrivalTime} น.</span>}
     <button disabled={closed||busy} className={registration?"signup-action registered":"signup-action"} onClick={()=>{
       if(registration)void save();
-      else {setArrival("");setError("");setChoosing(true);}
+      else {setParticipation("");setArrival("");setError("");setChoosing(true);}
     }}>{closed?"ปิดลงชื่อแล้ว":registration?"ยกเลิกการลงชื่อ":"ลงชื่อเรียน"}</button>
     {!choosing && error && <p className="error-text" role="alert">{error}</p>}
-    {choosing && <Modal title="เลือกเวลาที่จะมาเรียน" eyebrow={formatDate(session.date)} onClose={()=>{if(!saving.current)setChoosing(false);}}>
+    {choosing && <Modal title={dual?"เลือกบทบาทและเวลา":"เลือกเวลาที่จะมาเรียน"} eyebrow={formatDate(session.date)} onClose={()=>{if(!saving.current)setChoosing(false);}}>
       <form onSubmit={save}>
+        {dual && <fieldset className="role-choice" disabled={busy}><legend>มาร่วมคลาสในฐานะ</legend>
+          {[["teacher","ผู้สอน","ไม่ร่วมหารค่าใช้จ่าย"],["student","นักเรียน","หารค่าสนามและค่าน้ำครู ยกเว้นค่าเรียน"]].map(([role,name,hint])=>
+            <label key={role}><input type="radio" required name="participation" value={role} checked={participation===role} onChange={()=>setParticipation(role)}/><span>{name}<small>{hint}</small></span></label>)}
+        </fieldset>}
         <label>เวลาที่มาเรียน<select required value={arrival} disabled={busy} onChange={(event)=>setArrival(event.target.value)}>
           <option value="">เลือกเวลา</option>
           {options.map((time)=><option key={time}>{time}</option>)}
         </select></label>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <button className="primary full" disabled={!arrival||busy}>{busy?"กำลังบันทึก…":"ยืนยันลงชื่อเรียน"}</button>
+        <button className="primary full" disabled={!arrival||busy||(dual&&!participation)}>{busy?"กำลังบันทึก…":"ยืนยันลงชื่อเรียน"}</button>
       </form>
     </Modal>}
   </div>;
@@ -444,7 +457,7 @@ function WalkIn({ students, session, onAdd }) {
 }
 
 function Purchases({ session, products, onAdd, busy }) {
-  const present = session.registrations.filter((item) => item.status === "registered" && item.attendance === "present");
+  const present = session.registrations.filter((item) => item.participationRole!=="teacher" && item.status === "registered" && item.attendance === "present");
   const [value, setValue] = useState({ studentId: present[0]?.studentId || "", productId: products[0]?.id || "", quantity: 1 });
   useEffect(() => { if ((!value.studentId || !present.some((item) => item.studentId === value.studentId)) && value.studentId !== (present[0]?.studentId || "")) setValue((current) => ({ ...current, studentId: present[0]?.studentId || "" })); }, [session.id, present.length, session.registrations]);
   const changeQuantity = (next) => setValue({ ...value, quantity: Math.max(1, Number(next) || 1) });
@@ -493,7 +506,8 @@ function SessionCosts({ session, onSave, onDirty }) {
     </div><button className="secondary full" disabled={busy} onClick={save}><Save/> บันทึกค่าใช้จ่าย</button></Card>;
 }
 
-function CreateSessionModal({ venues, teachers, onClose, onCreated, onCreateVenue, onSessionExpired }) {
+function CreateSessionModal({ catalog, venues, teachers, onClose, onCreated, onCreateVenue, onSessionExpired }) {
+  const [topicIds,setTopicIds]=useState([]);
   const defaultVenue = venues.find((item) => item.isDefault) || venues[0];
   const [value, setValue] = useState({ date: todayIso(), venueId: defaultVenue?.id || "", venue: defaultVenue?.name || DEFAULT_VENUE, teacherId: teachers[0]?.id || "", startTime: "21:00", endTime: "23:00", serviceFeeSatang: 5000, courtCostSatang: 0 });
   const [addingVenue, setAddingVenue] = useState(false);
@@ -528,19 +542,28 @@ function CreateSessionModal({ venues, teachers, onClose, onCreated, onCreateVenu
       if(!value.venueId)throw new Error("กรุณาเลือกสนาม");
       buildSessionSchedule(value);
       if(![value.serviceFeeSatang,value.courtCostSatang].every((amount)=>Number.isSafeInteger(amount)&&amount>=0))throw new Error("กรุณาระบุค่าเรียนและค่าสนามเป็นจำนวนที่ถูกต้อง");
-      await onCreated({...value, draft:event.nativeEvent.submitter?.value==="draft"});
+      await onCreated({...value, topicIds, draft:event.nativeEvent.submitter?.value==="draft"});
     });
   };
-  return <Modal title="สร้างคลาส" eyebrow="ข้อมูลคลาส" onClose={()=>{if(!saving.current)onClose();}}><form noValidate onSubmit={submit}><fieldset className="class-session-fields" disabled={pending}><div className="venue-first"><label>สนาม<select value={value.venueId} onChange={(event) => { if (event.target.value === "__new") { setAddingVenue(true); return; } const venue = venues.find((item) => item.id === event.target.value); setValue({ ...value, venueId: venue?.id || "", venue: venue?.name || DEFAULT_VENUE }); }}><option value="">เลือกสนาม</option>{venues.map((venue) => <option value={venue.id} key={venue.id}>{venue.name}</option>)}<option value="__new">+ เพิ่มสนามใหม่</option></select></label>{addingVenue && <div className="add-venue"><input value={newVenue} onChange={(event) => setNewVenue(event.target.value)} placeholder="ชื่อสนามใหม่"/><button type="button" onClick={addVenue}>บันทึกสนาม</button></div>}</div><div className="form-grid"><label>วันที่<input type="date" value={value.date} onChange={(event) => setValue({ ...value, date: event.target.value })} required/></label><label>ครูผู้สอน<select value={value.teacherId} onChange={(event) => setValue({ ...value, teacherId: event.target.value })}><option value="">ยังไม่ระบุ</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.displayName}</option>)}</select></label><label>เวลาเริ่ม<input type="time" value={value.startTime} onChange={(event) => setValue({ ...value, startTime: event.target.value })} required/></label><label>เวลาจบ<input type="time" value={value.endTime} onChange={(event) => setValue({ ...value, endTime: event.target.value })} required/></label><label>ค่าเรียนต่อคน (บาท)<input type="number" min="0" value={value.serviceFeeSatang / 100} onChange={(event) => setValue({ ...value, serviceFeeSatang: Math.round(Number(event.target.value) * 100) })}/></label><label>ค่าสนามรวม (ใส่ทีหลังได้)<input type="number" min="0" value={value.courtCostSatang / 100} onChange={(event) => setValue({ ...value, courtCostSatang: Math.round(Number(event.target.value) * 100) })}/></label></div></fieldset>
+  return <Modal title="สร้างคลาส" eyebrow="ข้อมูลคลาส" onClose={()=>{if(!saving.current)onClose();}}><form noValidate onSubmit={submit}><fieldset className="class-session-fields" disabled={pending}><div className="venue-first"><label>สนาม<select value={value.venueId} onChange={(event) => { if (event.target.value === "__new") { setAddingVenue(true); return; } const venue = venues.find((item) => item.id === event.target.value); setValue({ ...value, venueId: venue?.id || "", venue: venue?.name || DEFAULT_VENUE }); }}><option value="">เลือกสนาม</option>{venues.map((venue) => <option value={venue.id} key={venue.id}>{venue.name}</option>)}<option value="__new">+ เพิ่มสนามใหม่</option></select></label>{addingVenue && <div className="add-venue"><input value={newVenue} onChange={(event) => setNewVenue(event.target.value)} placeholder="ชื่อสนามใหม่"/><button type="button" onClick={addVenue}>บันทึกสนาม</button></div>}</div><div className="form-grid"><label>วันที่<input type="date" value={value.date} onChange={(event) => setValue({ ...value, date: event.target.value })} required/></label><label>ครูผู้สอน<select value={value.teacherId} onChange={(event) => setValue({ ...value, teacherId: event.target.value })}><option value="">ยังไม่ระบุ</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.displayName}</option>)}</select></label><label>เวลาเริ่ม<input type="time" value={value.startTime} onChange={(event) => setValue({ ...value, startTime: event.target.value })} required/></label><label>เวลาจบ<input type="time" value={value.endTime} onChange={(event) => setValue({ ...value, endTime: event.target.value })} required/></label><label>ค่าเรียนต่อคน (บาท)<input type="number" min="0" value={value.serviceFeeSatang / 100} onChange={(event) => setValue({ ...value, serviceFeeSatang: Math.round(Number(event.target.value) * 100) })}/></label><label>ค่าสนามรวม (ใส่ทีหลังได้)<input type="number" min="0" value={value.courtCostSatang / 100} onChange={(event) => setValue({ ...value, courtCostSatang: Math.round(Number(event.target.value) * 100) })}/></label></div><TopicPicker catalog={catalog} ids={topicIds} change={setTopicIds}/></fieldset>
   {error&&<p className="error-text" role="alert">{error.message || "สร้างคลาสไม่สำเร็จ กรุณาลองอีกครั้ง"}</p>}
   {error?.code==="CLASS_SESSION_EXPIRED" ? <button className="primary full" type="button" onClick={onSessionExpired}>เข้าสู่ระบบใหม่</button>
     : <><button className="primary full" disabled={pending}><CalendarDays/> {pending?"กำลังบันทึก…":"สร้างและเปิดลงชื่อ"}</button><button className="full" value="draft" type="submit" disabled={pending}>สร้างไว้ก่อน ยังไม่เปิดลงชื่อ</button></>}
   </form></Modal>;
 }
 
-function LessonModal({ onClose, onSave }) {
+function LessonModal({ onClose, onSave, library=false }) {
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function submit(event){
+    event.preventDefault();
+    if(busy)return;
+    if(!value.title.trim()||value.kpis.some(k=>!k.name.trim()))return setError("ระบุหัวข้อและตัวชี้วัดให้ครบ");
+    setBusy(true);
+    try{await onSave(value);}catch(e){setError(e.message);}finally{setBusy(false);}
+  }
   const [value, setValue] = useState({ title: "", description: "", kpis: [{ name: "", maximum: 10 }] });
-  return <Modal title="เพิ่มหัวข้อเรียน" eyebrow="การ์ดใหม่" onClose={onClose}><form onSubmit={(event) => { event.preventDefault(); onSave(value); }}><label>ชื่อหัวข้อหลัก<input value={value.title} onChange={(event) => setValue({ ...value, title: event.target.value })} placeholder="เช่น ฝึกเซฟหน้าเน็ต" required/></label><label>รายละเอียดที่ต้องทำ<textarea value={value.description} onChange={(event) => setValue({ ...value, description: event.target.value })} placeholder="อธิบายขั้นตอนและเป้าหมายของหัวข้อนี้" rows="4"/></label><h3>KPI และคะแนนเต็ม</h3>{value.kpis.map((kpi, index) => <div className="kpi-create" key={index}><input value={kpi.name} onChange={(event) => setValue({ ...value, kpis: value.kpis.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) })} placeholder="ชื่อ KPI" required/><input type="number" min="1" value={kpi.maximum} onChange={(event) => setValue({ ...value, kpis: value.kpis.map((item, itemIndex) => itemIndex === index ? { ...item, maximum: Number(event.target.value) } : item) })} required/>{value.kpis.length > 1 && <button type="button" onClick={() => setValue({ ...value, kpis: value.kpis.filter((_, itemIndex) => itemIndex !== index) })}><X/></button>}</div>)}<button type="button" className="secondary full" onClick={() => setValue({ ...value, kpis: [...value.kpis, { name: "", maximum: 10 }] })}><Plus/> เพิ่ม KPI</button><button className="primary full">เพิ่มการ์ดหัวข้อเรียน</button></form></Modal>;
+  return <Modal title="เพิ่มหัวข้อเรียน" eyebrow={library?"คลังเนื้อหา":"คลาสนี้"} onClose={()=>!busy&&onClose()}><form onSubmit={submit}><label>ชื่อหัวข้อหลัก<input value={value.title} onChange={(event) => setValue({ ...value, title: event.target.value })} placeholder="เช่น ฝึกเซฟหน้าเน็ต" required/></label><label>รายละเอียดที่ต้องทำ<textarea value={value.description} onChange={(event) => setValue({ ...value, description: event.target.value })} placeholder="อธิบายขั้นตอนและเป้าหมายของหัวข้อนี้" rows="4"/></label><h3>ตัวชี้วัด / ข้อสอบ และคะแนนเต็ม</h3>{value.kpis.map((kpi, index) => <div className="kpi-create" key={index}><input value={kpi.name} onChange={(event) => setValue({ ...value, kpis: value.kpis.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) })} placeholder="ตัวชี้วัดหรือคำถาม" required/><input type="number" min="1" value={kpi.maximum} onChange={(event) => setValue({ ...value, kpis: value.kpis.map((item, itemIndex) => itemIndex === index ? { ...item, maximum: Number(event.target.value) } : item) })} required/>{value.kpis.length > 1 && <button type="button" onClick={() => setValue({ ...value, kpis: value.kpis.filter((_, itemIndex) => itemIndex !== index) })}><X/></button>}</div>)}<button type="button" className="secondary full" onClick={() => setValue({ ...value, kpis: [...value.kpis, { name: "", maximum: 10 }] })}><Plus/> เพิ่มตัวชี้วัด / ข้อสอบ</button>{error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary full">{library?"บันทึกในคลัง":"เพิ่มการ์ดหัวข้อเรียน"}</button></form></Modal>;
 }
 
 function AccountModal({ onClose, onSave }) {
@@ -556,7 +579,7 @@ function ProductManager({ products, onCreate }) {
 function SessionContext({ sessions, value, onChange }) {
   const session = sessions.find((item) => item.id === value);
   if (!sessions.length) return null;
-  return <div className="session-context"><span className="today-card"><small>วันนี้</small><strong>{formatDate(todayIso())}</strong></span><label className="session-select-card"><small>คลาสที่เลือก</small><select aria-label="เลือกวันที่เรียน" value={session?.id || ""} onChange={(event) => onChange(event.target.value)}>{!session && <option value="" disabled>เลือกคลาส</option>}{sessions.map((item) => <option key={item.id} value={item.id}>{formatDate(item.date)} · {item.startTime}–{item.endTime}</option>)}</select>{session && <span>{session.venue} · {classStatusLabel(session)}</span>}</label></div>;
+  return <div className="session-context"><label className="session-select-card"><select aria-label="เลือกวันที่เรียน" value={session?.id || ""} onChange={(event) => onChange(event.target.value)}>{!session && <option value="" disabled>เลือกคลาส</option>}{sessions.map((item) => <option key={item.id} value={item.id}>{item.date===todayIso()?"วันนี้ · ":""}{formatDate(item.date)} · {item.startTime}–{item.endTime}</option>)}</select>{session && <span>{session.venue} · {classStatusLabel(session)}</span>}</label></div>;
 }
 function Modal({ title, eyebrow, onClose, children }) { return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="modal"><div className="modal-head"><div><span className="eyebrow">{eyebrow}</span><h2>{title}</h2></div><button type="button" className="icon-button" aria-label="ปิด" onClick={onClose}><X/></button></div>{children}</div></div>; }
 function PageTitle({ title, subtitle, action }) { return <div className="page-title"><div><h2>{title}</h2><p>{subtitle}</p></div>{action}</div>; }
@@ -564,3 +587,68 @@ function Card({ title, subtitle, children }) { return <article className="card">
 function Metric({ label, value }) { return <article className="metric"><span>{label}</span><strong>{value}</strong></article>; }
 function formatDate(value) { return value ? new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "2-digit" }).format(new Date(`${value}T12:00:00+07:00`)) : "ไม่ระบุวัน"; }
 function statusLabel(status) { return ({ unpaid: "ยังไม่ชำระ", slip_pending: "ส่งแล้วรอตรวจ", manual_review: "ตรวจด้วยมือ", paid: "ชำระแล้ว" })[status] || status; }
+
+function historyText(topic) {
+  return topic.dates.length ? "เคยใช้ในคลาสวันที่ "+[...topic.dates].sort().reverse().map(formatDate).join(", ") : "";
+}
+
+function Library({catalog,reload,notify}) {
+  const [adding,setAdding]=useState(false);
+  const [search,setSearch]=useState("");
+  const list=catalog.filter(t=>t.title.toLowerCase().includes(search.trim().toLowerCase()));
+  return <section className="page compact-page">
+    <PageTitle title="คลังเนื้อหา" action={<button className="primary small" onClick={()=>setAdding(true)}><Plus/> สร้างหัวข้อ</button>}/>
+    <input type="search" placeholder="ค้นหาหัวข้อ" value={search} onChange={e=>setSearch(e.target.value)}/>
+    {!list.length && <p>ไม่พบหัวข้อ</p>}
+    {list.map(t=><details className="library-item" key={t.id}>
+      <summary>{t.title} · {t.kpis.length} ข้อ<small>{historyText(t)}</small></summary>
+      <p>{t.description}</p>
+      <ol>{t.kpis.map((k,i)=><li key={i}>{k.name} · {k.maximum} คะแนน</li>)}</ol>
+    </details>)}
+    {adding && <LessonModal library onClose={()=>setAdding(false)} onSave={async value=>{
+      await repository.createTopic(value);
+      setAdding(false);setSearch("");
+      notify(await reload()?"บันทึกในคลังแล้ว":"บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่ครบ");
+    }}/>}
+  </section>;
+}
+
+function TopicPicker({catalog,ids,change}) {
+  const [query,setQuery]=useState("");
+  function toggle(topic,checked){
+    if(checked && topic.dates.length && !window.confirm(topic.title+" "+historyText(topic)+" ต้องการใช้ซ้ำไหม?"))return;
+    change(checked?[...ids,topic.id]:ids.filter(id=>id!==topic.id));
+  }
+  const list=catalog.filter(t=>t.title.toLowerCase().includes(query.trim().toLowerCase()));
+  return <div className="topic-picker">
+    <strong>เลือกจากคลังเนื้อหา · {ids.length} หัวข้อ</strong>
+    {catalog.length>5 && <input type="search" placeholder="ค้นหาหัวข้อ" value={query} onChange={e=>setQuery(e.target.value)}/>}
+    <div>{list.map(t=><label key={t.id}>
+      <input type="checkbox" checked={ids.includes(t.id)} onChange={e=>toggle(t,e.target.checked)}/>
+      <span>{t.title} · {t.kpis.length} ข้อ<small>{historyText(t)}</small></span>
+    </label>)}</div>
+    {!list.length && <small>ไม่มีหัวข้อให้เลือก สร้างเพิ่มได้ที่เมนูเนื้อหา</small>}
+  </div>;
+}
+
+function ImportTopics({session,catalog,close,reload,notify}){
+  const [ids,change]=useState([]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const used=new Set((session.lessons||[]).map(t=>t.sourceTopic||t.id));
+  async function save(){
+    if(busy||!ids.length)return;
+    setBusy(true);
+    try{
+      await repository.copyTopics(session.id,ids);
+      close();
+      notify(await reload()?"เพิ่มหัวข้อแล้ว":"บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่ครบ");
+    }catch(e){setError(e.message);}
+    finally{setBusy(false);}
+  }
+  return <Modal title="เพิ่มเนื้อหาในคลาส" eyebrow={formatDate(session.date)} onClose={()=>!busy&&close()}>
+    <TopicPicker catalog={catalog.filter(t=>!used.has(t.id))} ids={ids} change={change}/>
+    {error&&<p role="alert">{error}</p>}
+    <button className="primary full" disabled={busy||!ids.length} onClick={save}>เพิ่มในคลาส</button>
+  </Modal>;
+}

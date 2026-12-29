@@ -4,6 +4,15 @@ const clone = (value) => structuredClone(value);
 
 export function createDemoRepository() {
   let sessions = clone(demoSessions);
+  const library=[];
+  function snapshots(ids=[]) {
+    return ids.map(id=>{
+      const topic=library.find(t=>t.id===id) || sessions.flatMap(s=>s.lessons||[]).find(t=>t.id===id);
+      if(!topic)throw new Error("ไม่พบหัวข้อ");
+      return {id:crypto.randomUUID(),sourceTopic:id,title:topic.title,description:topic.description,
+        kpis:topic.kpis.map(({name,maximum})=>({id:crypto.randomUUID(),name,maximum,scores:{}}))};
+    });
+  }
   let profiles = clone(demoProfiles);
   let products = clone(demoProducts);
   let invoices = clone(demoInvoices);
@@ -48,6 +57,13 @@ export function createDemoRepository() {
       return clone(profiles.find((profile) => profile.role === role) || profiles[0]);
     },
     async listProfiles() { return clone(profiles); },
+    async listLibrary(){return clone(library);},
+    async createTopic(value){library.unshift({...clone(value),id:crypto.randomUUID()});},
+    async copyTopics(id,ids){
+      const session=sessions.find(s=>s.id===id);
+      if(!session || session.lessons.some(t=>ids.includes(t.sourceTopic||t.id)))throw new Error("กรุณาตรวจหัวข้ออีกครั้ง");
+      session.lessons.push(...snapshots(ids));
+    },
     async listSessions() { return clone(sessions); },
     async listProducts() { return clone(products); },
     async listVenues() { return clone(venues); },
@@ -61,7 +77,7 @@ export function createDemoRepository() {
       })));
     },
     async createSession(input) {
-      const session = { ...input, id: crypto.randomUUID(), teacherIds: input.teacherId ? [input.teacherId] : [], status: input.draft ? "draft" : "open", registrations: [], purchases: [], lessons: [] };
+      const session = { ...input, id: crypto.randomUUID(), teacherIds: input.teacherId ? [input.teacherId] : [], status: input.draft ? "draft" : "open", registrations: [], purchases: [], lessons: snapshots(input.topicIds) };
       sessions = [session, ...sessions];
       return clone(session);
     },
@@ -71,12 +87,14 @@ export function createDemoRepository() {
       if (!session || session.date !== currentDate || ["finalized", "cancelled"].includes(session.status)) throw new Error("แก้ค่าใช้จ่ายได้เฉพาะคลาสปัจจุบันก่อนสรุปยอด");
       sessions = sessions.map((entry) => entry.id === sessionId ? { ...entry, teacherWaterSatang: input.teacherWaterSatang, serviceFeeSatang: input.serviceFeeSatang, courtCostSatang: input.courtCostSatang } : entry);
     },
-    async register(sessionId, student, arrivalTime = null) {
+    async register(sessionId, student, arrivalTime = null,participationRole="student") {
+      const tuitionWaived=Boolean(student.roles?.includes("teacher") && student.roles.includes("student"));
+      if(participationRole==="teacher"&&!tuitionWaived)throw new Error("ไม่มีสิทธิลงชื่อผู้สอน");
       sessions = sessions.map((session) => session.id !== sessionId ? session : {
         ...session,
         registrations: session.registrations.some((entry) => entry.studentId === student.id)
-          ? session.registrations.map((entry) => entry.studentId === student.id ? { ...entry, status: "registered", arrivalTime } : entry)
-          : [...session.registrations, { studentId: student.id, name: student.displayName, status: "registered", attendance: null, source: "student", arrivalTime }],
+          ? session.registrations.map((entry) => entry.studentId === student.id ? { ...entry, status: "registered", arrivalTime,participationRole,tuitionWaived } : entry)
+          : [...session.registrations, { studentId: student.id, name: student.displayName, status: "registered", attendance: null, source: "student", arrivalTime,participationRole,tuitionWaived }],
       });
     },
     async cancelRegistration(sessionId, studentId) {

@@ -473,3 +473,26 @@ textarea:focus { border-color: #52a88d; box-shadow: 0 0 0 3px rgba(44,145,113,.1
 .photo-pick input {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .photo-pick:focus-within {outline:2px solid #087a59}
 .profile-photo button {color:#a63436;background:transparent;font-size:12px;min-height:32px;padding:4px}
+
+.session-context {width:100%;min-width:0}
+.session-context .session-select-card {min-width:0;gap:0;padding:2px 12px 8px;border-radius:16px}
+.session-context .session-select-card select {min-height:44px;font-size:16px;width:100%;color:#12563f}
+.session-context .session-select-card span {white-space:normal;font-size:13px;line-height:1.4}
+.session-select-card:focus-within {outline:2px solid #14775a}
+.library-item,.topic-picker,.role-choice {background:white;border:1px solid #cde1d6;border-radius:14px;min-width:0;padding:12px;margin:0}
+.library-item summary {cursor:pointer;font-weight:700;overflow-wrap:anywhere}
+.library-item p {white-space:pre-wrap;overflow-wrap:anywhere}
+.topic-picker {display:grid;gap:8px;margin:10px 0}
+.topic-picker>div {max-height:32dvh;overflow:auto;overscroll-behavior:contain}
+.topic-picker label,.role-choice label {display:flex;align-items:center;flex-direction:row;gap:10px;min-height:46px;padding:6px;cursor:pointer;border-radius:10px;overflow-wrap:anywhere}
+.topic-picker label:has(:checked),.role-choice label:has(:checked) {background:#e4f5ec}
+.topic-picker input[type=checkbox],.role-choice input[type=radio] {width:21px;height:21px;min-height:0;flex:none;accent-color:#096449}
+.library-item small,.topic-picker small,.role-choice small {display:block;font-size:12px;font-weight:500;color:#63766c}
+.topic-picker label small {color:#935015}
+.topic-actions {margin:12px 0;gap:8px;flex-wrap:wrap}
+.topic-actions>div {display:flex;align-items:center;gap:8px;margin-right:auto}
+.topic-actions button {min-height:44px;white-space:nowrap}
+@media(max-width:560px){
+  .topic-actions>div {width:100%}
+  .topic-actions button {flex:1}
+}

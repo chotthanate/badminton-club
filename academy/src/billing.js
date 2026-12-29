@@ -44,7 +44,7 @@ export function teacherWaterCost({teacherWaterSatang,teacherDrinks=[]}) {
 }
 
 export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attendees, purchases = [], teacherDrinks = [], teacherWaterSatang }) {
-  const activeAttendees = attendees.filter((entry) => entry.status !== "cancelled" && (entry.status === "present" || entry.attendance === "present"));
+  const activeAttendees = attendees.filter((entry) => entry.participationRole !== "teacher" && entry.status !== "cancelled" && (entry.status === "present" || entry.attendance === "present"));
   const court = calculateCourtShare(courtCostSatang, activeAttendees.length);
   const purchasesByStudent = new Map();
   purchases.forEach((purchase) => {
@@ -67,10 +67,10 @@ export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attende
     return {
       studentId: attendee.studentId,
       name: attendee.name,
-      serviceFeeSatang,
+      serviceFeeSatang: attendee.tuitionWaived ? 0 : serviceFeeSatang,
       courtShareSatang: court.perPersonSatang,
       productsSatang, teacherShareSatang,
-      totalSatang: Number(serviceFeeSatang) + court.perPersonSatang + productsSatang + teacherShareSatang,
+      totalSatang: (attendee.tuitionWaived ? 0 : Number(serviceFeeSatang)) + court.perPersonSatang + productsSatang + teacherShareSatang,
       purchases: studentPurchases,
     };
   });
@@ -92,6 +92,7 @@ export function validateScore(score, maximum) {
 
 export function attendanceSummary(registrations = []) {
   return registrations.reduce((summary, item) => {
+    if(item.participationRole==="teacher")return summary;
     if (item.attendance === "present") summary.present += 1;
     else if (item.status === "registered" && item.attendance !== "present") summary.absent += 1;
     return summary;

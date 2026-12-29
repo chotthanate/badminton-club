@@ -35,6 +35,8 @@ function mapSession(row) {
     venueId: row.venue_id,
     registrations: (row.registrations || []).map((registration) => ({
       studentId: registration.student_id,
+      participationRole: registration.participation_role,
+      tuitionWaived: registration.tuition_waived,
       name: registration.student?.display_name || "ผู้เรียน",
       status: registration.status,
       source: registration.source,
@@ -52,7 +54,7 @@ function mapSession(row) {
     })),
     teachers: (row.teachers || []).map((teacher) => ({ id: teacher.teacher_id, checkedAt: teacher.checked_at })),
     lessons: (row.lesson_topics || []).map((lesson) => ({
-      id: lesson.id,
+      id: lesson.id, sourceTopic: lesson.source_topic,
       title: lesson.title,
       description: lesson.description || "",
       kpis: (lesson.kpis || []).map((kpi) => ({
@@ -146,6 +148,19 @@ export function createAcademyRepository() {
       if (error) throw error;
       return data.map(mapSession);
     },
+    async listLibrary() {
+      const {data,error}=await assertClient().from("academy_lesson_library").select("id,title,description,kpis").order("title");
+      if(error)throw error;
+      return data;
+    },
+    async createTopic({title,description,kpis}) {
+      const {error}=await assertClient().from("academy_lesson_library").insert({title,description,kpis});
+      if(error)throw error;
+    },
+    async copyTopics(sessionId, ids) {
+      const {error}=await assertClient().rpc("academy_copy_topics",{p_session:sessionId,p_topics:ids});
+      if(error)throw error;
+    },
     async listProducts() {
       const { data, error } = await assertClient().from("academy_products").select("*").eq("active", true).order("name");
       if (error) throw error;
@@ -191,7 +206,7 @@ export function createAcademyRepository() {
         throw new Error("ตรวจการเข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
       }
       const { data, error } = await client.from("academy_sessions").insert({
-        session_date: input.date, starts_at: startsAt, ends_at: endsAt, venue_id: input.venueId, venue: input.venue,
+        initial_topics:input.topicIds || [], session_date: input.date, starts_at: startsAt, ends_at: endsAt, venue_id: input.venueId, venue: input.venue,
         service_fee_satang: input.serviceFeeSatang, court_cost_satang: input.courtCostSatang, status: input.draft ? "draft" : "open",
       }).select().single();
       if(error?.code==="42501")throw new Error("บัญชีนี้ไม่มีสิทธิเปิดคลาส กรุณาตรวจบทบาทแอดมินแล้วลองใหม่");
@@ -212,8 +227,8 @@ export function createAcademyRepository() {
       });
       if (error) throw error;
     },
-    async register(sessionId, student, arrivalTime = null) {
-      const { error } = await assertClient().from("academy_registrations").upsert({ session_id: sessionId, student_id: student.id, status: "registered", source: "student", arrival_time: arrivalTime, cancelled_at: null }, { onConflict: "session_id,student_id" });
+    async register(sessionId, student, arrivalTime = null, participationRole="student") {
+      const { error } = await assertClient().from("academy_registrations").upsert({ session_id: sessionId, student_id: student.id, status: "registered", source: "student", arrival_time: arrivalTime, participation_role:participationRole, cancelled_at: null }, { onConflict: "session_id,student_id" });
       if (error) throw error;
     },
     async cancelRegistration(sessionId, studentId) {
@@ -221,7 +236,7 @@ export function createAcademyRepository() {
       if (error) throw error;
     },
     async addWalkIn(sessionId, student) {
-      const { error: registrationError } = await assertClient().from("academy_registrations").upsert({ session_id: sessionId, student_id: student.id, status: "registered", source: "walk_in" }, { onConflict: "session_id,student_id" });
+      const { error: registrationError } = await assertClient().from("academy_registrations").upsert({ session_id: sessionId, student_id: student.id, status: "registered", source: "walk_in", participation_role:"student" }, { onConflict: "session_id,student_id" });
       if (registrationError) throw registrationError;
       return this.setAttendance(sessionId, student.id, "present");
     },
