@@ -66,3 +66,13 @@ test("teacher drinks are split exactly across present students and listed separa
   });
   assert.deepEqual(preview.rows.map((row)=>[row.studentId,row.teacherShareSatang,row.totalSatang]),[["b",500,15500],["a",501,15501]]);
 });
+
+test("teacher water total replaces older items, including zero, and only present students share it",()=>{
+  const data={serviceFeeSatang:5000,courtCostSatang:0,teacherDrinks:[{quantity:2,unit_price_satang:1000}],
+    attendees:["present","absent","present"].map((attendance,i)=>({studentId:String(i),attendance,status:"registered"}))};
+  for(const [teacherWaterSatang,expected] of [[null,2000],[0,0],[1501,1501]]){
+    const preview=buildBillingPreview({...data,teacherWaterSatang});
+    assert.equal(preview.rows.length,2);
+    assert.equal(preview.rows.reduce((sum,r)=>sum+r.totalSatang,0),10000+expected);
+  }
+});

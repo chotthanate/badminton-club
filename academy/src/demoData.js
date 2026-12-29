@@ -47,6 +47,13 @@ export const demoSessions = [
     registrations: [{ studentId: "student-4", name: "น้องอิง", status: "registered", attendance: null, source: "student" }],
     purchases: [], lessons: [],
   },
+  ...[7,14].map((days,index)=>({
+    id:"past-"+(index+1), date:isoDate(-days), startTime:"17:00", endTime:"19:00", venue:"สนาม Headshot",
+    status:"finalized", teacherIds:["teacher-1"], serviceFeeSatang:5000,courtCostSatang:20000,
+    registrations:[{studentId:"student-1",name:"น้องน้ำ",status:"registered",attendance:"present",source:"student"}],
+    purchases:index===0?[{id:"past-water",studentId:"student-1",name:"น้ำเปล่า",quantity:2,unitPriceSatang:1000}]:[],
+    lessons:[{id:"past-topic-"+index,title:index===0?"การเสิร์ฟลูกสั้น":"การจับไม้",description:"ฝึกพื้นฐานและทบทวนท่าทาง",kpis:[]}],
+  })),
 ];
 
 export const demoInvoices = [

@@ -39,7 +39,11 @@ export function calculateCourtShare(courtCostSatang, attendeeCount) {
   };
 }
 
-export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attendees, purchases = [], teacherDrinks = [] }) {
+export function teacherWaterCost({teacherWaterSatang,teacherDrinks=[]}) {
+  return teacherWaterSatang ?? teacherDrinks.reduce((sum,item)=>sum+Number(item.unit_price_satang)*Number(item.quantity),0);
+}
+
+export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attendees, purchases = [], teacherDrinks = [], teacherWaterSatang }) {
   const activeAttendees = attendees.filter((entry) => entry.status !== "cancelled" && (entry.status === "present" || entry.attendance === "present"));
   const court = calculateCourtShare(courtCostSatang, activeAttendees.length);
   const purchasesByStudent = new Map();
@@ -49,7 +53,7 @@ export function buildBillingPreview({ serviceFeeSatang, courtCostSatang, attende
     purchasesByStudent.set(purchase.studentId, current);
   });
 
-  const teacherTotalSatang=teacherDrinks.reduce((sum,item)=>sum+Number(item.unit_price_satang)*Number(item.quantity),0);
+  const teacherTotalSatang=teacherWaterCost({teacherDrinks,teacherWaterSatang});
   const sortedIds=activeAttendees.map((item)=>item.studentId).sort();
   const extraSatang = new Set(sortedIds.slice(0, teacherTotalSatang % (sortedIds.length || 1)));
   const baseTeacherShare = sortedIds.length ? Math.floor(teacherTotalSatang / sortedIds.length) : 0;

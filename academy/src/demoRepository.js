@@ -12,6 +12,7 @@ export function createDemoRepository() {
 
   let demoPaymentChannel={bank_name:"ธนาคารจำลอง",account_number:"0000000000",account_name:"บัญชีทดลอง ห้ามโอน",qr_image:null};
   let reviews = [];
+  const photos=new Map();
   function queueReview(items) {
     const amount = items.reduce((sum,item)=>sum+item.totalSatang,0);
     reviews.push({id:crypto.randomUUID(), invoiceIds:items.map(item=>item.id),
@@ -20,6 +21,13 @@ export function createDemoRepository() {
   }
   for(const item of invoices.filter(item=>item.status==="slip_pending")) queueReview([item]);
   return {
+    async getPhoto(id){return photos.get(id) || null;},
+    async savePhoto(id,jpeg){if(jpeg) photos.set(id,jpeg); else photos.delete(id);},
+    async openSession(id){
+      const session = sessions.find(item=>item.id===id && item.status==="draft");
+      if(!session) throw new Error("ไม่พบคลาสที่รอเปิดลงชื่อ");
+      session.status="open";
+    },
     async getStudentDetails(id){return {age:25,gender:"ไม่ระบุ",full_name:"ข้อมูลตัวอย่าง"};},
     async listFeedback(){return clone(feedback);},
     async saveFeedback(rows){for(const row of rows){feedback=feedback.filter((f)=>!(f.session_id===row.session_id&&f.student_id===row.student_id));feedback.push({...row,id:crypto.randomUUID()});}},
@@ -53,7 +61,7 @@ export function createDemoRepository() {
       })));
     },
     async createSession(input) {
-      const session = { ...input, id: crypto.randomUUID(), teacherIds: input.teacherId ? [input.teacherId] : [], status: "open", registrations: [], purchases: [], lessons: [] };
+      const session = { ...input, id: crypto.randomUUID(), teacherIds: input.teacherId ? [input.teacherId] : [], status: input.draft ? "draft" : "open", registrations: [], purchases: [], lessons: [] };
       sessions = [session, ...sessions];
       return clone(session);
     },
@@ -61,7 +69,7 @@ export function createDemoRepository() {
       const currentDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
       const session = sessions.find((entry) => entry.id === sessionId);
       if (!session || session.date !== currentDate || ["finalized", "cancelled"].includes(session.status)) throw new Error("แก้ค่าใช้จ่ายได้เฉพาะคลาสปัจจุบันก่อนสรุปยอด");
-      sessions = sessions.map((entry) => entry.id === sessionId ? { ...entry, serviceFeeSatang: input.serviceFeeSatang, courtCostSatang: input.courtCostSatang } : entry);
+      sessions = sessions.map((entry) => entry.id === sessionId ? { ...entry, teacherWaterSatang: input.teacherWaterSatang, serviceFeeSatang: input.serviceFeeSatang, courtCostSatang: input.courtCostSatang } : entry);
     },
     async register(sessionId, student, arrivalTime = null) {
       sessions = sessions.map((session) => session.id !== sessionId ? session : {

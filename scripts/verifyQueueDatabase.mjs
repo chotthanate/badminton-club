@@ -1041,6 +1041,13 @@ await check("Academy multi-student payments and fund receipts remain atomic and 
   await db.query("insert into public.academy_attendance(session_id,student_id,status) values($1,$2,'present')",[session,id]);
  }
  await db.query("select public.academy_add_teacher_drink($1,$2,$3,1)",[session,teacher,product]);
+ await db.exec("savepoint water_total");
+ await db.query("update public.academy_sessions set session_date=(now() at time zone 'Asia/Bangkok')::date where id=$1",[session]);
+ for(const amount of [0,2001,2001])await db.query("select public.academy_save_class_costs($1,5000,9000,$2)",[session,amount]);
+ await value('select public.academy_finalize_session_billing($1) as value',[session]);
+ assert.equal(Number(await value("select sum(total_satang) as value from public.academy_invoices where session_id=$1",[session])),21001);
+ await assert.rejects(db.query("select public.academy_save_class_costs($1,5000,9000,0)",[session]),/only current/);
+ await db.exec("rollback to water_total");
  await value('select public.academy_finalize_session_billing($1) as value',[session]);
  const invoices=(await db.query('select id,total_satang from public.academy_invoices where session_id=$1 order by student_id',[session])).rows;
  assert.equal(invoices.length,2);assert.deepEqual(invoices.map((i)=>Number(i.total_satang)),[10001,10000]);
@@ -1071,8 +1078,17 @@ await check("Academy personal and emergency details cannot be read by another st
  await db.exec('set local role authenticated');
  await db.query('select public.academy_save_registration($1::jsonb)',[JSON.stringify({username:'student_one',nickname:'One',fullName:'Student One',birthDate:'2000-04-15',age:25,gender:'LGBTQ+',phone:'0812345678',bloodGroup:'ไม่ทราบ',emergencyName:'Contact',emergencyPhone:'0899999999',emergencyRelationship:'เพื่อน'})]);
  assert.equal(await value('select count(*)::int as value from public.academy_student_details'),1);
+ const putPhoto = jpeg=>db.query('insert into public.academy_profile_thumbnails(student_id,jpeg) values(auth.uid(),$1) on conflict(student_id) do update set jpeg=excluded.jpeg',[jpeg]);
+ await putPhoto('/9j/2Q==');
+ await putPhoto('/9j/2Q==');
+ assert.equal(await value('select count(*)::int as value from public.academy_profile_thumbnails'),1);
+ await db.exec("savepoint photo_limit");
+ await assert.rejects(putPhoto('/9j/'+'A'.repeat(16384)+'2Q=='),/check constraint/);
+ await db.exec('rollback to photo_limit');
  await db.query("select set_config('request.jwt.claim.sub',$1,true)",[students[1]]);
  assert.equal(await value('select count(*)::int as value from public.academy_student_details'),0);
+ assert.equal(await value('select count(*)::int as value from public.academy_profile_thumbnails'),0);
+ assert.equal((await db.query('delete from public.academy_profile_thumbnails returning student_id')).rows.length,0);
  await db.exec('reset role');
 });
 await check("Class registration needs no account password, preserves username and stores birthday and optional contacts",async()=>{

@@ -52,6 +52,11 @@ test("student cancellation, refreshments, expenses and profiles use the compact 
   assert.match(source, /ยืนยันยกเลิกการลงชื่อคลาสวันที่/);
   assert.match(source, /className="quantity-stepper"/);
   assert.match(source, /function Expenses/);
-  assert.match(source, /session\.date === todayIso\(\)/);
+  assert.match(source, /const today = todayIso\(\)/);
+  assert.match(source, /canFinalize && session\.date === today;/);
+  assert.match(source, /"dashboard", "คลาส"/);
+  assert.match(source, /"classes", "เนื้อหา"/);
+  assert.match(source, /ค่าน้ำของผู้สอน/);
+  assert.doesNotMatch(source, /<TeacherDrinks|>\+ น้ำ<|purchaseFor/);
   assert.match(source, /function StudentDetailModal/);
 });

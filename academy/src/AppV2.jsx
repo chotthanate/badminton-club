@@ -1,6 +1,5 @@
 import { demo, demoBuild, classHome } from "./demoMode.js";
-import TeacherDrinks from "./TeacherDrinks.jsx";
-import { pendingBillingSessions, selectWorkingSession } from "./sessionWork.js";
+import { classHistory, pendingBillingSessions, selectWorkingSession } from "./sessionWork.js";
 import { buildSessionSchedule, todayIso } from "./sessionSchedule.js";
 import {ROLE_LABELS} from "./AdminSettings.jsx";
 import AccountSettings from "./AccountSettings.jsx";
@@ -14,9 +13,9 @@ import FundPage from "./FundPage.jsx";
 import {studentRecords} from "./studentMetrics.js";
 import { resolveAcademyEntry } from "./lineEntry.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, CalendarDays, Check, ChevronDown, ChevronUp, CreditCard, GraduationCap, LayoutDashboard, LogOut, Minus, PackagePlus, Plus, Save, Settings, Star, UserRound, Users, Wallet, X } from "lucide-react";
+import { BookOpen, CalendarDays, Check, ChevronDown, ChevronUp, CreditCard, GraduationCap, ChevronRight, LogOut, Minus, PackagePlus, Plus, Save, Settings, Star, UserRound, Users, Wallet, X } from "lucide-react";
 import { createAcademyRepository } from "./academyRepository.js";
-import { buildBillingPreview, formatBaht, validateScore } from "./billing.js";
+import { teacherWaterCost, buildBillingPreview, formatBaht, validateScore } from "./billing.js";
 import { createDemoRepository } from "./demoRepository.js";
 import { academySupabase, isAcademySupabaseConfigured, linkCurrentLineAccount, resumeLinkedLineAccount, signOutAcademy, signInWithLine, signInWithUsername } from "./supabase.js";
 
@@ -25,8 +24,8 @@ const DEFAULT_VENUE = "สนามแบดมินตันเขาน้อ
 const isDemo = demo.enabled;
 const repository = isDemo ? createDemoRepository() : createAcademyRepository();
 const NAV = {
-  admin: [["dashboard", "วันนี้", LayoutDashboard], ["players", "เช็กชื่อ", Users], ["classes", "คลาส", BookOpen], ["students", "นักเรียน", GraduationCap], ["finance", "การเงิน", Wallet]],
-  teacher: [["classes", "คลาสของฉัน", BookOpen], ["players", "เช็กชื่อ", Users], ["students", "นักเรียน", GraduationCap]],
+  admin: [["dashboard", "คลาส", CalendarDays], ["players", "เช็กชื่อ", Users], ["classes", "เนื้อหา", BookOpen], ["students", "นักเรียน", GraduationCap], ["finance", "การเงิน", Wallet]],
+  teacher: [["dashboard", "คลาส", CalendarDays], ["classes", "เนื้อหา", BookOpen], ["players", "เช็กชื่อ", Users], ["students", "นักเรียน", GraduationCap]],
   student: [["classes", "คลาส", CalendarDays], ["payments", "ชำระเงิน", CreditCard], ["profile", "โปรไฟล์", UserRound]],
 };
 
@@ -166,7 +165,7 @@ function AcademyPage({ tab, user, notify, onAccountSaved, onSessionExpired, onTa
   const [selectedId, setSelectedId] = useState(() => user.role === "student" ? entryParams.get("session") || "" : "");
   const sessions = user.role === "teacher"
     ? data.sessions.filter((item) => assignedTeacher(item, user.id))
-    : data.sessions;
+    : user.role === "student" ? data.sessions.filter(item=>item.status!=="draft") : data.sessions;
   const session = selectWorkingSession(sessions, selectedId, todayIso());
   useEffect(() => {
     if (!selectedId && session) setSelectedId(session.id);
@@ -190,9 +189,9 @@ function AcademyPage({ tab, user, notify, onAccountSaved, onSessionExpired, onTa
   let content;
   if (failure) content = <section className="empty-state"><h2>โหลดข้อมูลหน้านี้ไม่สำเร็จ</h2><p>{data.errors[failure]}</p><button onClick={data.reload}>ลองอีกครั้ง</button></section>;
   else if (tab === "fund") content = <FundPage repository={repository} notify={notify}/>;
-  else if (tab === "dashboard") content = <Dashboard {...props}/>;
+  else if (tab === "dashboard") content = <ClassList {...props} onSessionExpired={onSessionExpired}/>;
   else if (tab === "players") content = <TodayPlayers {...props}/>;
-  else if (tab === "classes") content = <Classes {...props} onSessionExpired={onSessionExpired}/>;
+  else if (tab === "classes") content = <Classes {...props}/>;
   else if (tab === "payments") content = <Payments {...props}/>;
   else if (tab === "finance") content = <Expenses {...props}/>;
   else if (tab === "students") content = <Students {...props}/>;
@@ -223,14 +222,35 @@ export function Login({ onLogin, notice }) {
   return <main className="login-page"><section className="login-card"><GraduationCap/><p className="eyebrow">HEADSHOT</p><h1>Badminton Class</h1>{notice&&<p role="status">{notice}</p>}<button type="button" className="primary academy-line-login" disabled={busy} onClick={loginLine}>{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบด้วย LINE"}</button>{error && <p className="error-text" role="alert">{error}</p>}<details className="login-alternative"><summary>Login ด้วย ID / Password</summary><form onSubmit={submit}><label>Username<input autoComplete="username" value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value })} required/></label><label>Password<input autoComplete="current-password" type="password" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label><button className="primary" disabled={busy}>เข้าสู่ระบบบัญชีเดิม</button></form><small>หากมีบัญชีเดิม ให้เข้าบัญชีเดิมแล้วกดเชื่อม LINE เพื่อเก็บประวัติไว้ในบัญชีเดียวกัน</small></details><a className="demo-entry" href={classHome(window.location.pathname)+"?demo=1"}>เข้าโหมดทดลอง</a></section></main>;
 }
 
-function Dashboard({ sessions, paymentOptions, openSession, errors }) {
-  const pending = pendingBillingSessions(sessions, todayIso()).filter((session) => session.date < todayIso());
-  const current = sessions.filter((session) => session.date === todayIso() && session.status !== "cancelled");
-  const registrations = current.flatMap((session) => session.registrations.filter((entry) => entry.status === "registered"));
-  const outstanding = paymentOptions.filter((item) => item.status !== "paid").reduce((sum, item) => sum + item.totalSatang, 0);
-  return <section className="page"><PageTitle title="วันนี้"/><div className="metric-grid"><Metric label="คลาสวันนี้" value={current.length}/><Metric label="ลงชื่อวันนี้" value={registrations.length}/><Metric label="มาแล้ว" value={registrations.filter((item) => item.attendance === "present").length}/><Metric label="ยอดค้าง" value={errors.paymentOptions ? "โหลดไม่ได้" : formatBaht(outstanding)}/></div><Card title="คลาสวันนี้">{current.length ? current.map((session) => <div className="dashboard-class" key={session.id}><SessionSummary session={session}/><button type="button" onClick={() => openSession(session.id, "players")}>เช็กชื่อ</button>{session.status === "open" && <button onClick={() => openSession(session.id, "finance")}>ตรวจยอด</button>}</div>) : <p className="muted">ไม่มีคลาสวันนี้</p>}</Card>{pending.length > 0 && <Card title="คลาสที่ยังไม่ได้สรุป">
-    {pending.map((session) => <div className="dashboard-class" key={session.id}><SessionSummary session={session}/><button type="button" onClick={() => openSession(session.id, "finance")}>ตรวจยอด</button></div>)}
-    </Card>}</section>;
+const classStatus = {draft:"ยังไม่เปิดลงชื่อ", open:"เปิดลงชื่อแล้ว", in_progress:"กำลังเรียน", awaiting_summary:"รอสรุปยอด", finalized:"สรุปยอดแล้ว", cancelled:"ยกเลิกแล้ว"};
+
+function classStatusLabel(item) {
+  if (item.status === "open" && item.date < todayIso()) return "รอสรุปยอด";
+  return classStatus[item.status];
+}
+
+function ClassList({sessions, openSession, user, venues, profiles, reload, notify, onSessionExpired}) {
+  const [showCreate, setShowCreate] = useState(false);
+  const {first,current,history,future} = classHistory(sessions,todayIso());
+  const card = (item) => {
+    const count = item.registrations.filter(row => row.status === "registered").length;
+    return <button type="button" key={item.id} className={item===first?"class-record featured":"class-record"}
+      onClick={()=>openSession(item.id,"classes")}>
+      <span className="record-info">
+        {item===first && <strong className="record-label">{current?"คลาสปัจจุบัน":"คลาสล่าสุด"}</strong>}
+        <strong>{formatDate(item.date)} · {item.startTime}–{item.endTime}</strong>
+        <span>{item.venue}</span>
+        <small>{classStatusLabel(item)} · {count} คน · {item.lessons?.length || 0} หัวข้อ</small>
+      </span><ChevronRight size={19}/>
+    </button>;
+  };
+  return <section className="page class-list">
+    <div className="lesson-toolbar"><h2>คลาส</h2>{user.role==="admin" && <button className="primary small" onClick={()=>setShowCreate(true)}><Plus/> สร้างคลาส</button>}</div>
+    {first ? card(first) : <div className="empty-state">ยังไม่มีคลาส</div>}
+    {future.length>0 && <><h3>คลาสถัดไป</h3>{future.map(card)}</>}
+    {history.length>0 && <><h3>ประวัติคลาส</h3>{history.map(card)}</>}
+    {showCreate && <CreateSessionModal onSessionExpired={onSessionExpired} venues={venues} teachers={profiles.filter((profile) => (profile.roles||[profile.role]).includes("teacher"))} onClose={() => setShowCreate(false)} onCreateVenue={async (name) => { const created = await repository.createVenue({ name }); await reload(); return created; }} onCreated={async (value) => { const created = await repository.createSession(value); setShowCreate(false); await reload(); openSession(created.id,"classes"); notify(created.teacherAssignmentFailed ? "สร้างคลาสแล้ว แต่บันทึกผู้สอนไม่สำเร็จ" : created.status==="draft"?"สร้างคลาสแล้ว ยังไม่เปิดลงชื่อ":"สร้างคลาสและเปิดลงชื่อแล้ว"); }}/>}
+  </section>;
 }
 
 function assignedTeacher(session, userId) {
@@ -238,9 +258,8 @@ function assignedTeacher(session, userId) {
 }
 
 function TodayPlayers({ sessions, session, selectedId, setSelectedId, profiles, products, reload, notify }) {
-  const [purchaseFor, setPurchaseFor] = useState(null);
   const [busy, setBusy] = useState(false);
-  const locked = ["finalized", "cancelled"].includes(session?.status);
+  const locked = ["finalized", "cancelled", "draft"].includes(session?.status);
   const students = profiles.filter((profile) => (profile.roles||[profile.role]).includes("student"));
   async function mutate(action, message) {
     if (busy || locked) return;
@@ -271,22 +290,17 @@ function TodayPlayers({ sessions, session, selectedId, setSelectedId, profiles, 
               <strong>{entry.name}</strong>
               <small>{present ? entry.source === "walk_in" ? "หน้างาน" : "มาเรียน" : locked ? "ขาด" : "ยังไม่เช็ก"}</small>
             </label>
-            {present && !locked && <button disabled={busy} onClick={() => {
-              setPurchaseFor({id: entry.studentId, sessionId: session.id});
-              document.querySelector(".purchase-one-row")?.scrollIntoView({block:"center"});
-            }}>+ น้ำ</button>}
           </div>;
         })}</div>
         {!locked && <fieldset disabled={busy} className="walkin-field"><WalkIn key={session.id} students={students} session={session} onAdd={(student) => mutate(() => repository.addWalkIn(session.id, student), `เพิ่ม ${student.displayName} แล้ว`)}/></fieldset>}
         {busy && <small role="status">กำลังบันทึก…</small>}
       </Card>
-      {!locked && <Purchases key={session.id} purchaseFor={purchaseFor} busy={busy} session={session} products={products} onAdd={(purchase) => mutate(() => repository.addPurchase(session.id, purchase), "เพิ่มน้ำ/ขนมแล้ว")}/>}
+      {!locked && <Purchases key={session.id} busy={busy} session={session} products={products} onAdd={(purchase) => mutate(() => repository.addPurchase(session.id, purchase), "เพิ่มน้ำ/ขนมแล้ว")}/>}
     </div>
   </section>;
 }
 
-function Classes({ sessions, session, selectedId, setSelectedId, profiles, venues, feedback, user, reload, notify, onSessionExpired }) {
-  const [showCreate, setShowCreate] = useState(false);
+function Classes({ sessions, session, selectedId, setSelectedId, feedback, user, reload, notify }) {
   const [showLesson, setShowLesson] = useState(false);
   const [showHomework,setShowHomework] = useState(false);
   const isStaff = user.role === "admin" || (user.role === "teacher" && session && assignedTeacher(session, user.id));
@@ -300,8 +314,8 @@ function Classes({ sessions, session, selectedId, setSelectedId, profiles, venue
     try { await navigator.clipboard.writeText(url.href); notify("คัดลอกลิงก์ลงชื่อแล้ว"); }
     catch { window.prompt("คัดลอกลิงก์ลงชื่อ", url.href); }
   }
-  const action = <div className="class-page-actions">{sessions.length > 0 && <SessionContext sessions={sessions} value={session?.id || selectedId} onChange={setSelectedId}/>} {user.role === "admin" && <button className="primary small" onClick={() => setShowCreate(true)}><Plus/> สร้างคลาส</button>}</div>;
-  return <section className="page compact-page"><PageTitle title="คลาสและเนื้อหาที่เรียน" subtitle="เลือกคลาส แล้วกดการ์ดเพื่อดูรายละเอียดและให้คะแนน" action={action}/>{session ? <>{!isDemo && user.role === "admin" && session.status === "open" && <button onClick={copySignup}>คัดลอกลิงก์ลงชื่อ</button>}{user.role === "student" && <StudentSignup session={session} user={user} onDone={reload}/>}<div className="lesson-toolbar"><div><strong>เนื้อหาในคลาสนี้</strong><span>{session.lessons?.length || 0} หัวข้อ</span></div>{isStaff && <button className="small" onClick={()=>setShowHomework(true)}>การบ้าน</button>}{isStaff && <button className="primary small" onClick={() => setShowLesson(true)}><Plus/> เพิ่มหัวข้อเรียน</button>}</div><div className="lesson-grid">{(session.lessons || []).map((lesson) => <LessonCard key={lesson.id} lesson={lesson} students={session.registrations.filter((entry) => entry.status === "registered" && entry.attendance === "present")} editable={isStaff} onSave={(kpis) => mutate(() => repository.saveLessonScores(session.id, lesson.id, kpis), "บันทึกคะแนนแล้ว")}/>)}{!session.lessons?.length && <div className="empty-state lesson-empty">ยังไม่มีหัวข้อเรียนในคลาสนี้</div>}</div></> : <div className="empty-state">ยังไม่มีคลาส</div>}{showCreate && <CreateSessionModal onSessionExpired={onSessionExpired} venues={venues} teachers={profiles.filter((profile) => (profile.roles||[profile.role]).includes("teacher"))} onClose={() => setShowCreate(false)} onCreateVenue={async (name) => { const created = await repository.createVenue({ name }); await reload(); return created; }} onCreated={async (value) => { const created = await repository.createSession(value); setShowCreate(false); await reload(); setSelectedId(created.id); notify(created.teacherAssignmentFailed ? "เปิดคลาสแล้ว แต่บันทึกผู้สอนไม่สำเร็จ" : "สร้างคลาสและเปิดลงชื่อแล้ว"); }}/>} {showLesson && session && <LessonModal onClose={() => setShowLesson(false)} onSave={(value) => mutate(async () => { await repository.addLesson(session.id, value); setShowLesson(false); }, "เพิ่มหัวข้อเรียนแล้ว")}/>}</section>;
+  const action = <SessionContext sessions={sessions} value={session?.id || selectedId} onChange={setSelectedId}/>;
+  return <section className="page compact-page"><PageTitle title={user.role==="student"?"คลาส":"เนื้อหา"} action={action}/>{session ? <>{user.role==="admin" && session.status==="draft" && <button className="primary" onClick={()=>{if(window.confirm("เปิดลงชื่อคลาส "+formatDate(session.date)+" ใช่ไหม?")) void mutate(()=>repository.openSession(session.id),"เปิดลงชื่อแล้ว");}}>เปิดลงชื่อ</button>}{!isDemo && user.role === "admin" && session.status === "open" && session.date >= todayIso() && <button onClick={copySignup}>คัดลอกลิงก์ลงชื่อ</button>}{user.role === "student" && <StudentSignup session={session} user={user} onDone={reload}/>}<div className="lesson-toolbar"><div><strong>เนื้อหาในคลาสนี้</strong><span>{session.lessons?.length || 0} หัวข้อ</span></div>{isStaff && <button className="small" onClick={()=>setShowHomework(true)}>การบ้าน</button>}{isStaff && <button className="primary small" onClick={() => setShowLesson(true)}><Plus/> เพิ่มหัวข้อเรียน</button>}</div><div className="lesson-grid">{(session.lessons || []).map((lesson) => <LessonCard key={lesson.id} lesson={lesson} students={session.registrations.filter((entry) => entry.status === "registered" && entry.attendance === "present")} editable={isStaff} onSave={(kpis) => mutate(() => repository.saveLessonScores(session.id, lesson.id, kpis), "บันทึกคะแนนแล้ว")}/>)}{!session.lessons?.length && <div className="empty-state lesson-empty">ยังไม่มีหัวข้อเรียนในคลาสนี้</div>}</div></> : <div className="empty-state">ยังไม่มีคลาส</div>} {showLesson && session && <LessonModal onClose={() => setShowLesson(false)} onSave={(value) => mutate(async () => { await repository.addLesson(session.id, value); setShowLesson(false); }, "เพิ่มหัวข้อเรียนแล้ว")}/>}</section>;
 }
 
 function LessonCard({ lesson, students, editable, onSave }) {
@@ -332,7 +346,7 @@ function AdminPayments({ paymentOptions, reload, notify }) {
   return <section className="page payment-page"><PageTitle title="ชำระเงิน" subtitle="ดูยอดค้างรวมและรับเงินแบบ Manual แยกรายวัน"/><PaymentReviews repository={repository} onDone={reload} notify={notify}/><div className="payment-overview"><Metric label="ยอดค้างรวม" value={formatBaht(total)}/><Metric label="ผู้เรียนที่มียอดค้าง" value={new Set(paymentOptions.map((item) => item.studentId)).size}/></div><div className="debtor-list">{groups.map((group) => { const isOpen = openId === group.id; const due = group.invoices.reduce((sum, item) => sum + item.totalSatang, 0); return <article className="debtor-card" key={group.id}><button className="debtor-head" onClick={() => setOpenId(isOpen ? "" : group.id)}><span><strong>{group.name}</strong><small>{group.invoices.length} รายการค้าง</small></span><b>{formatBaht(due)}</b>{isOpen ? <ChevronUp/> : <ChevronDown/>}</button>{isOpen && <div className="debtor-detail">{group.invoices.map((invoice) => <div className="manual-payment-row" key={invoice.id}><div><strong>{formatDate(invoice.date)}</strong><small>{invoice.details}</small><span className={`payment-state is-${invoice.status}`}>{statusLabel(invoice.status)}</span></div><b>{formatBaht(invoice.totalSatang)}</b><button disabled={invoice.status !== "unpaid"} onClick={() => markPaid(invoice)}>{invoice.status === "unpaid" ? "รับเงิน" : "รอตรวจ"}</button></div>)}</div>}</article>; })}{!groups.length && <div className="empty-state">ไม่มียอดค้างชำระ</div>}</div></section>;
 }
 
-function Expenses({ sessions, session, selectedId, setSelectedId, products, profiles, reload, notify }) {
+function Expenses({ sessions, session, selectedId, setSelectedId, products, reload, notify }) {
   const [dirtyCostId, setDirtyCostId] = useState("");
   const today = todayIso();
   const canFinalize = pendingBillingSessions(sessions, today).some((item) => item.id === session?.id);
@@ -341,11 +355,7 @@ function Expenses({ sessions, session, selectedId, setSelectedId, products, prof
     <PageTitle title="ค่าใช้จ่าย" action={sessions.length > 0 && <SessionContext sessions={sessions} value={session?.id || selectedId} onChange={setSelectedId}/>}/>
     {canEdit && <>
       <SessionCosts key={session.id} session={session} onDirty={(dirty) => setDirtyCostId(dirty ? session.id : "")} onSave={async (value) => {
-        await repository.updateSessionCosts(session.id, value); await reload(); notify("บันทึกค่าเรียนและค่าสนามแล้ว");
-      }}/>
-      <TeacherDrinks key={session.id} session={session} products={products} teachers={profiles.filter((profile) => (profile.roles || [profile.role]).includes("teacher"))} onAdd={async (teacher, product, quantity) => {
-        await repository.addTeacherDrink(session.id, teacher, product, quantity);
-        await reload(); notify("บันทึกค่าน้ำครูแล้ว");
+        await repository.updateSessionCosts(session.id, value); const ok=await reload(); notify(ok?"บันทึกค่าใช้จ่ายแล้ว":"บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่ครบ");
       }}/>
     </>}
     {canEdit && dirtyCostId === session.id ? <p role="status">บันทึกค่าใช้จ่ายก่อนสรุปยอด</p> : canFinalize && <BillingCard key={session.id} session={session} onFinalize={async (preview) => {
@@ -368,7 +378,7 @@ function Students({ profiles, sessions, paymentOptions, feedback, user, reload, 
 }
 
 function StudentDetailModal({student,sessions,paymentOptions,feedback,user,reload,onClose}) {
- return <Modal title={student.displayName} eyebrow="โปรไฟล์นักเรียน" onClose={onClose}><StudentOverview student={student} sessions={sessions} paymentOptions={paymentOptions} feedback={feedback} repository={repository} editable={user.role!=='student'} onReload={reload}/></Modal>;
+ return <Modal title="โปรไฟล์นักเรียน" onClose={onClose}><StudentOverview student={student} sessions={sessions} paymentOptions={paymentOptions} feedback={feedback} repository={repository} editable={user.role!=='student'} canEditPhoto={user.role==="admin"} onReload={reload}/></Modal>;
 }
 function StudentProfile({sessions,invoices,user,feedback,reload,paymentOptions}) {
  const [lineError,setLineError]=useState("");
@@ -433,22 +443,17 @@ function WalkIn({ students, session, onAdd }) {
   return <div className="inline-form"><select value={id} onChange={(event) => setId(event.target.value)}><option value="">เลือกคนเพิ่มหน้างาน</option>{available.map((student) => <option value={student.id} key={student.id}>{student.displayName}</option>)}</select><button disabled={!id} onClick={() => onAdd(available.find((student) => student.id === id))}><Plus/> เพิ่มและเช็กชื่อ</button></div>;
 }
 
-function Purchases({ session, products, onAdd, purchaseFor, busy }) {
+function Purchases({ session, products, onAdd, busy }) {
   const present = session.registrations.filter((item) => item.status === "registered" && item.attendance === "present");
   const [value, setValue] = useState({ studentId: present[0]?.studentId || "", productId: products[0]?.id || "", quantity: 1 });
-  useEffect(() => { if (!present.some((item) => item.studentId === value.studentId)) setValue((current) => ({ ...current, studentId: present[0]?.studentId || "" })); }, [session.id, present.length]);
-  useEffect(() => {
-    if (purchaseFor?.sessionId === session.id && present.some((row) => row.studentId === purchaseFor.id)) {
-      setValue((current) => ({ ...current, studentId: purchaseFor.id, quantity: 1 }));
-    }
-  }, [purchaseFor]);
+  useEffect(() => { if ((!value.studentId || !present.some((item) => item.studentId === value.studentId)) && value.studentId !== (present[0]?.studentId || "")) setValue((current) => ({ ...current, studentId: present[0]?.studentId || "" })); }, [session.id, present.length, session.registrations]);
   const changeQuantity = (next) => setValue({ ...value, quantity: Math.max(1, Number(next) || 1) });
   const add = () => { const product = products.find((item) => item.id === value.productId); if (product && value.studentId) onAdd({ studentId: value.studentId, productId: product.id, name: product.name, unitPriceSatang: product.priceSatang, quantity: value.quantity }); };
   return <Card title="น้ำและขนม" subtitle="เลือกชื่อ รายการ และจำนวนในแถวเดียว"><div className="purchase-one-row"><select aria-label="ผู้เรียน" value={value.studentId} onChange={(event) => setValue({ ...value, studentId: event.target.value })}><option value="">เลือกผู้เรียน</option>{present.map((item) => <option key={item.studentId} value={item.studentId}>{item.name}</option>)}</select><select aria-label="รายการ" value={value.productId} onChange={(event) => setValue({ ...value, productId: event.target.value })}>{products.map((product) => <option key={product.id} value={product.id}>{product.name} · {formatBaht(product.priceSatang)}</option>)}</select><div className="quantity-stepper"><button aria-label="ลดจำนวน" onClick={() => changeQuantity(value.quantity - 1)}><Minus/></button><input aria-label="จำนวน" type="number" min="1" value={value.quantity} onChange={(event) => changeQuantity(event.target.value)}/><button aria-label="เพิ่มจำนวน" onClick={() => changeQuantity(value.quantity + 1)}><Plus/></button></div><button className="purchase-add" disabled={busy || !value.studentId || !value.productId || !Number.isInteger(value.quantity)} onClick={add}><PackagePlus/> เพิ่ม</button></div><div className="purchase-history">{session.purchases.map((item) => <span key={item.id}>{session.registrations.find((entry) => entry.studentId === item.studentId)?.name} · {item.name} × {item.quantity} <strong>{formatBaht(item.unitPriceSatang * item.quantity)}</strong></span>)}</div></Card>;
 }
 
 function BillingCard({ session, onFinalize }) {
-  const preview = useMemo(() => buildBillingPreview({ serviceFeeSatang: session.serviceFeeSatang, courtCostSatang: session.courtCostSatang, attendees: session.registrations, purchases: session.purchases, teacherDrinks:session.teacherDrinks }), [session]);
+  const preview = useMemo(() => buildBillingPreview({ serviceFeeSatang: session.serviceFeeSatang, courtCostSatang: session.courtCostSatang, attendees: session.registrations, purchases: session.purchases, teacherWaterSatang:teacherWaterCost(session) }), [session]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const submitted = useRef(false);
@@ -470,19 +475,22 @@ function BillingCard({ session, onFinalize }) {
 }
 
 function SessionCosts({ session, onSave, onDirty }) {
-  const [value, setValue] = useState({ serviceFeeSatang: session.serviceFeeSatang, courtCostSatang: session.courtCostSatang });
-  useEffect(() => setValue({ serviceFeeSatang: session.serviceFeeSatang, courtCostSatang: session.courtCostSatang }), [session.id, session.serviceFeeSatang, session.courtCostSatang]);
+  const water = teacherWaterCost(session);
+  const [value, setValue] = useState({ serviceFeeSatang: session.serviceFeeSatang, courtCostSatang: session.courtCostSatang, teacherWaterSatang:water });
   useEffect(() => {
-    onDirty(value.serviceFeeSatang !== session.serviceFeeSatang || value.courtCostSatang !== session.courtCostSatang);
-  }, [value, session]);
+    onDirty(value.serviceFeeSatang !== session.serviceFeeSatang || value.courtCostSatang !== session.courtCostSatang || value.teacherWaterSatang !== water);
+  }, [value, session, water]);
   const [busy, setBusy] = useState(false);
   async function save() {
+    if(Object.values(value).some(amount=>!Number.isSafeInteger(amount)||amount<0)) return window.alert("กรุณาตรวจสอบจำนวนเงิน");
     setBusy(true);
     try { await onSave(value); }
     catch (error) { window.alert(error.message); }
     finally { setBusy(false); }
   }
-  return <Card title="ค่าใช้จ่ายของคลาสปัจจุบัน" subtitle="ค่าใช้จ่ายของวันก่อนหน้าถูกล็อกและแก้ย้อนหลังไม่ได้"><div className="form-grid"><label>ค่าเรียนต่อคน (บาท)<input type="number" min="0" value={value.serviceFeeSatang / 100} onChange={(event) => setValue({ ...value, serviceFeeSatang: Math.round(Number(event.target.value) * 100) })}/></label><label>ค่าสนามรวม (บาท)<input type="number" min="0" value={value.courtCostSatang / 100} onChange={(event) => setValue({ ...value, courtCostSatang: Math.round(Number(event.target.value) * 100) })}/></label></div><button className="secondary full" disabled={busy} onClick={save}><Save/> บันทึกค่าใช้จ่าย</button></Card>;
+  return <Card title="ค่าใช้จ่ายของคลาสปัจจุบัน" subtitle="ค่าใช้จ่ายของวันก่อนหน้าถูกล็อกและแก้ย้อนหลังไม่ได้"><div className="form-grid"><label>ค่าเรียนต่อคน (บาท)<input type="number" min="0" value={value.serviceFeeSatang / 100} onChange={(event) => setValue({ ...value, serviceFeeSatang: Math.round(Number(event.target.value) * 100) })}/></label><label>ค่าสนามรวม (บาท)<input type="number" min="0" value={value.courtCostSatang / 100} onChange={(event) => setValue({ ...value, courtCostSatang: Math.round(Number(event.target.value) * 100) })}/></label>
+    <label>ค่าน้ำของผู้สอน (บาท)<input type="number" min="0" step="0.01" inputMode="decimal" value={value.teacherWaterSatang/100} onChange={(event)=>setValue({...value,teacherWaterSatang:Math.round(Number(event.target.value)*100)})}/></label>
+    </div><button className="secondary full" disabled={busy} onClick={save}><Save/> บันทึกค่าใช้จ่าย</button></Card>;
 }
 
 function CreateSessionModal({ venues, teachers, onClose, onCreated, onCreateVenue, onSessionExpired }) {
@@ -520,13 +528,13 @@ function CreateSessionModal({ venues, teachers, onClose, onCreated, onCreateVenu
       if(!value.venueId)throw new Error("กรุณาเลือกสนาม");
       buildSessionSchedule(value);
       if(![value.serviceFeeSatang,value.courtCostSatang].every((amount)=>Number.isSafeInteger(amount)&&amount>=0))throw new Error("กรุณาระบุค่าเรียนและค่าสนามเป็นจำนวนที่ถูกต้อง");
-      await onCreated(value);
+      await onCreated({...value, draft:event.nativeEvent.submitter?.value==="draft"});
     });
   };
   return <Modal title="สร้างคลาส" eyebrow="ข้อมูลคลาส" onClose={()=>{if(!saving.current)onClose();}}><form noValidate onSubmit={submit}><fieldset className="class-session-fields" disabled={pending}><div className="venue-first"><label>สนาม<select value={value.venueId} onChange={(event) => { if (event.target.value === "__new") { setAddingVenue(true); return; } const venue = venues.find((item) => item.id === event.target.value); setValue({ ...value, venueId: venue?.id || "", venue: venue?.name || DEFAULT_VENUE }); }}><option value="">เลือกสนาม</option>{venues.map((venue) => <option value={venue.id} key={venue.id}>{venue.name}</option>)}<option value="__new">+ เพิ่มสนามใหม่</option></select></label>{addingVenue && <div className="add-venue"><input value={newVenue} onChange={(event) => setNewVenue(event.target.value)} placeholder="ชื่อสนามใหม่"/><button type="button" onClick={addVenue}>บันทึกสนาม</button></div>}</div><div className="form-grid"><label>วันที่<input type="date" value={value.date} onChange={(event) => setValue({ ...value, date: event.target.value })} required/></label><label>ครูผู้สอน<select value={value.teacherId} onChange={(event) => setValue({ ...value, teacherId: event.target.value })}><option value="">ยังไม่ระบุ</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.displayName}</option>)}</select></label><label>เวลาเริ่ม<input type="time" value={value.startTime} onChange={(event) => setValue({ ...value, startTime: event.target.value })} required/></label><label>เวลาจบ<input type="time" value={value.endTime} onChange={(event) => setValue({ ...value, endTime: event.target.value })} required/></label><label>ค่าเรียนต่อคน (บาท)<input type="number" min="0" value={value.serviceFeeSatang / 100} onChange={(event) => setValue({ ...value, serviceFeeSatang: Math.round(Number(event.target.value) * 100) })}/></label><label>ค่าสนามรวม (ใส่ทีหลังได้)<input type="number" min="0" value={value.courtCostSatang / 100} onChange={(event) => setValue({ ...value, courtCostSatang: Math.round(Number(event.target.value) * 100) })}/></label></div></fieldset>
   {error&&<p className="error-text" role="alert">{error.message || "สร้างคลาสไม่สำเร็จ กรุณาลองอีกครั้ง"}</p>}
   {error?.code==="CLASS_SESSION_EXPIRED" ? <button className="primary full" type="button" onClick={onSessionExpired}>เข้าสู่ระบบใหม่</button>
-    : <button className="primary full" disabled={pending}><CalendarDays/> {pending?"กำลังบันทึก…":"สร้างและเปิดลงชื่อ"}</button>}
+    : <><button className="primary full" disabled={pending}><CalendarDays/> {pending?"กำลังบันทึก…":"สร้างและเปิดลงชื่อ"}</button><button className="full" value="draft" type="submit" disabled={pending}>สร้างไว้ก่อน ยังไม่เปิดลงชื่อ</button></>}
   </form></Modal>;
 }
 
@@ -548,9 +556,8 @@ function ProductManager({ products, onCreate }) {
 function SessionContext({ sessions, value, onChange }) {
   const session = sessions.find((item) => item.id === value);
   if (!sessions.length) return null;
-  return <div className="session-context"><span className="today-card"><small>วันนี้</small><strong>{formatDate(todayIso())}</strong></span><label className="session-select-card"><small>คลาสที่เลือก</small><select aria-label="เลือกวันที่เรียน" value={session?.id || ""} onChange={(event) => onChange(event.target.value)}>{!session && <option value="" disabled>เลือกคลาส</option>}{sessions.map((item) => <option key={item.id} value={item.id}>{formatDate(item.date)} · {item.startTime}–{item.endTime}</option>)}</select>{session && <span>{session.venue} · {session.status === "finalized" ? "สรุปยอดแล้ว" : session.status === "cancelled" ? "ยกเลิก" : "ยังไม่สรุปยอด"}</span>}</label></div>;
+  return <div className="session-context"><span className="today-card"><small>วันนี้</small><strong>{formatDate(todayIso())}</strong></span><label className="session-select-card"><small>คลาสที่เลือก</small><select aria-label="เลือกวันที่เรียน" value={session?.id || ""} onChange={(event) => onChange(event.target.value)}>{!session && <option value="" disabled>เลือกคลาส</option>}{sessions.map((item) => <option key={item.id} value={item.id}>{formatDate(item.date)} · {item.startTime}–{item.endTime}</option>)}</select>{session && <span>{session.venue} · {classStatusLabel(session)}</span>}</label></div>;
 }
-function SessionSummary({ session }) { return <div className="session-summary"><CalendarDays/><div><strong>{formatDate(session.date)} · {session.startTime}–{session.endTime}</strong><small>{session.venue} · {session.lessons?.length || 0} หัวข้อเรียน</small></div><span>{session.status === "finalized" ? "สรุปแล้ว" : session.status === "cancelled" ? "ยกเลิก" : "เปิด"}</span></div>; }
 function Modal({ title, eyebrow, onClose, children }) { return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="modal"><div className="modal-head"><div><span className="eyebrow">{eyebrow}</span><h2>{title}</h2></div><button type="button" className="icon-button" aria-label="ปิด" onClick={onClose}><X/></button></div>{children}</div></div>; }
 function PageTitle({ title, subtitle, action }) { return <div className="page-title"><div><h2>{title}</h2><p>{subtitle}</p></div>{action}</div>; }
 function Card({ title, subtitle, children }) { return <article className="card"><header><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div></header>{children}</article>; }

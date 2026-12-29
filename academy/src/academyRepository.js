@@ -20,9 +20,11 @@ export function mapAcademyUser(row){
 }
 
 function mapSession(row) {
+  const water = Array.isArray(row.water) ? row.water[0] : row.water;
   return {
     id: row.id,
     teacherDrinks: row.teacherDrinks || [],
+    teacherWaterSatang: water?.amount_satang == null ? null : Number(water.amount_satang),
     date: row.session_date,
     startTime: new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Bangkok"}).format(new Date(row.starts_at)),
     endTime: new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Bangkok"}).format(new Date(row.ends_at)),
@@ -65,6 +67,20 @@ function mapSession(row) {
 
 export function createAcademyRepository() {
   return {
+    async getPhoto(studentId) {
+      const {data,error}=await assertClient().from("academy_profile_thumbnails").select("jpeg").eq("student_id",studentId).maybeSingle();
+      if(error) throw error;
+      return data?.jpeg || null;
+    },
+    async savePhoto(studentId,jpeg) {
+      const photos=assertClient().from("academy_profile_thumbnails");
+      const {error}=await (jpeg ? photos.upsert({student_id:studentId,jpeg}) : photos.delete().eq("student_id",studentId));
+      if(error) throw error;
+    },
+    async openSession(id) {
+      const {error}=await assertClient().from("academy_sessions").update({status:"open"}).eq("id",id).eq("status","draft").select("id").single();
+      if(error) throw new Error("เปิดลงชื่อไม่ได้ กรุณาโหลดคลาสล่าสุดอีกครั้ง");
+    },
     async getStudentDetails(studentId) { const {data,error}=await assertClient().from("academy_student_details").select("*").eq("student_id",studentId).maybeSingle(); if(error)throw error;return data; },
     async saveAccount(input) {
       return saveAcademyAccount(input, {
@@ -124,7 +140,7 @@ export function createAcademyRepository() {
     },
     async listSessions() {
       const { data, error } = await assertClient().from("academy_sessions").select(`
-        *, teacherDrinks:academy_teacher_drinks(*), teachers:academy_session_teachers(teacher_id, checked_at), registrations:academy_registrations(*, student:academy_profiles(display_name), attendance:academy_attendance(status,attended_minutes), purchases:academy_purchases(*)),
+        *, water:academy_teacher_water_totals(amount_satang), teacherDrinks:academy_teacher_drinks(*), teachers:academy_session_teachers(teacher_id, checked_at), registrations:academy_registrations(*, student:academy_profiles(display_name), attendance:academy_attendance(status,attended_minutes), purchases:academy_purchases(*)),
         lesson_topics:academy_lesson_topics(*, kpis:academy_kpis(*, scores:academy_scores(student_id, score)))
       `).order("starts_at", { ascending: true });
       if (error) throw error;
@@ -176,7 +192,7 @@ export function createAcademyRepository() {
       }
       const { data, error } = await client.from("academy_sessions").insert({
         session_date: input.date, starts_at: startsAt, ends_at: endsAt, venue_id: input.venueId, venue: input.venue,
-        service_fee_satang: input.serviceFeeSatang, court_cost_satang: input.courtCostSatang, status: "open",
+        service_fee_satang: input.serviceFeeSatang, court_cost_satang: input.courtCostSatang, status: input.draft ? "draft" : "open",
       }).select().single();
       if(error?.code==="42501")throw new Error("บัญชีนี้ไม่มีสิทธิเปิดคลาส กรุณาตรวจบทบาทแอดมินแล้วลองใหม่");
       if(error)throw error;
@@ -188,7 +204,8 @@ export function createAcademyRepository() {
       return {...mapSession({ ...data, registrations: [], purchases: [], lesson_topics: [] }),teacherAssignmentFailed};
     },
     async updateSessionCosts(sessionId, input) {
-      const { error } = await assertClient().rpc("academy_update_current_session_costs", {
+      const { error } = await assertClient().rpc("academy_save_class_costs", {
+        p_teacher_water_satang: input.teacherWaterSatang,
         p_session_id: sessionId,
         p_service_fee_satang: input.serviceFeeSatang,
         p_court_cost_satang: input.courtCostSatang,
