@@ -1,3 +1,4 @@
+import { demo, demoBuild, classHome } from "./demoMode.js";
 import TeacherDrinks from "./TeacherDrinks.jsx";
 import { pendingBillingSessions, selectWorkingSession } from "./sessionWork.js";
 import { buildSessionSchedule, todayIso } from "./sessionSchedule.js";
@@ -21,7 +22,7 @@ import { academySupabase, isAcademySupabaseConfigured, linkCurrentLineAccount, r
 
 const entryParams = resolveAcademyEntry(window.location.search,window.location.hash,()=>window.sessionStorage);
 const DEFAULT_VENUE = "สนามแบดมินตันเขาน้อย (สนามใหม่)";
-const isDemo = import.meta.env.VITE_ACADEMY_DEMO_MODE !== "false";
+const isDemo = demo.enabled;
 const repository = isDemo ? createDemoRepository() : createAcademyRepository();
 const NAV = {
   admin: [["dashboard", "วันนี้", LayoutDashboard], ["players", "เช็กชื่อ", Users], ["classes", "คลาส", BookOpen], ["students", "นักเรียน", GraduationCap], ["finance", "การเงิน", Wallet]],
@@ -67,14 +68,14 @@ function useAcademyData(user) {
 
 export default function AppV2() {
   const [user, setUser] = useState(null);
-  const [starting,setStarting]=useState(!isDemo);
+  const [starting,setStarting]=useState(true);
   const [viewRole,setViewRole]=useState(entryParams.get("view")==="payments"||entryParams.has("session")?"student":null);
   const [tab, setTab] = useState(entryParams.get("view") === "payments" ? "payments" : entryParams.has("session") ? "classes" : "");
   const [notice, setNotice] = useState("");
   const [loginNotice,setLoginNotice]=useState("");
   useEffect(() => {
     document.title="Badminton Class";
-    (async()=>{try{let current=isDemo?await repository.getCurrentUser("admin"):await repository.getCurrentUser().catch(()=>null);
+    (async()=>{try{let current=isDemo?await repository.getCurrentUser(demo.role):await repository.getCurrentUser().catch(()=>null);
       if(!current && !isDemo && entryParams.get("app")==="academy" && await resumeLinkedLineAccount().catch(()=>false)){
         current=await repository.getCurrentUser();
       }
@@ -110,7 +111,7 @@ export default function AppV2() {
     }
   };
   const switchRole = async (role) => {
-    if (isDemo) setUser(await repository.getCurrentUser(role));
+    if (isDemo) { setViewRole(null); setUser(await repository.getCurrentUser(role)); }
     else if (roles.includes(role)) setViewRole(role);
     else return;
     setTab(NAV[role][0][0]);
@@ -124,8 +125,13 @@ export default function AppV2() {
       notify(caught.message);
     }
   };
+  const leaveDemo = () => {
+    if (window.confirm("ออกจากโหมดทดลอง? ข้อมูลที่ลองทำในหน้านี้จะถูกล้าง")) {
+      window.location.replace(classHome(window.location.pathname));
+    }
+  };
   return <div className="academy-shell">
-    <header className="topbar">
+    <header className={isDemo ? "topbar demo-topbar" : "topbar"}>
       <div><span className="eyebrow">HEADSHOT</span><h1>Badminton Class</h1></div>
       <div className="top-actions">
         <span className="user-chip">{user.displayName}</span>
@@ -142,8 +148,11 @@ export default function AppV2() {
         {!isDemo && !user.lineConnected && <button className="small" onClick={linkLine}>เชื่อม LINE</button>}
         {!isDemo && <button className="icon-button" aria-label="ออกจากระบบ" onClick={() => signOutAcademy().then(() => setUser(null)).catch((error)=>notify(error.message))}><LogOut/></button>}
       </div>
+      {isDemo && <div className="demo-banner">
+        <strong>โหมดทดลอง</strong><span>รีเฟรชแล้วเริ่มใหม่</span>
+        {!demoBuild && <button type="button" onClick={leaveDemo}>ออกจากโหมดทดลอง</button>}
+      </div>}
     </header>
-    {isDemo && <div className="demo-banner">โหมดตัวอย่าง · ไม่แตะข้อมูลชมรมและข้อมูลจริง</div>}
     {needsRegistration ? registration : <>
       <main><AcademyPage key={`${user.id}:${currentRole}`} tab={activeTab} onTab={setTab} user={activeUser} notify={notify} onAccountSaved={onAccountSaved} onSessionExpired={()=>returnToLogin("เซสชันหมดอายุ กรุณาเข้าสู่ระบบแล้วเปิดคลาสอีกครั้ง")}/></main>
       <nav className="bottom-nav detailed-nav" style={{gridTemplateColumns:`repeat(${nav.length}, minmax(0,1fr))`}}>{nav.map(([key, label, Icon]) => <button key={key} className={activeTab === key || (key === "finance" && ["payments", "fund"].includes(activeTab)) ? "active" : ""} onClick={() => setTab(key)}><Icon/><span>{label}</span></button>)}</nav>
@@ -211,7 +220,7 @@ export function Login({ onLogin, notice }) {
     finally { setBusy(false); }
   };
   useEffect(() => { if (sessionStorage.getItem("academy:line:signin") === "1") void loginLine(); }, []);
-  return <main className="login-page"><section className="login-card"><GraduationCap/><p className="eyebrow">HEADSHOT</p><h1>Badminton Class</h1>{notice&&<p role="status">{notice}</p>}<button type="button" className="primary academy-line-login" disabled={busy} onClick={loginLine}>{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบด้วย LINE"}</button>{error && <p className="error-text" role="alert">{error}</p>}<details className="login-alternative"><summary>Login ด้วย ID / Password</summary><form onSubmit={submit}><label>Username<input autoComplete="username" value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value })} required/></label><label>Password<input autoComplete="current-password" type="password" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label><button className="primary" disabled={busy}>เข้าสู่ระบบบัญชีเดิม</button></form><small>หากมีบัญชีเดิม ให้เข้าบัญชีเดิมแล้วกดเชื่อม LINE เพื่อเก็บประวัติไว้ในบัญชีเดียวกัน</small></details></section></main>;
+  return <main className="login-page"><section className="login-card"><GraduationCap/><p className="eyebrow">HEADSHOT</p><h1>Badminton Class</h1>{notice&&<p role="status">{notice}</p>}<button type="button" className="primary academy-line-login" disabled={busy} onClick={loginLine}>{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบด้วย LINE"}</button>{error && <p className="error-text" role="alert">{error}</p>}<details className="login-alternative"><summary>Login ด้วย ID / Password</summary><form onSubmit={submit}><label>Username<input autoComplete="username" value={value.username} onChange={(event) => setValue({ ...value, username: event.target.value })} required/></label><label>Password<input autoComplete="current-password" type="password" value={value.password} onChange={(event) => setValue({ ...value, password: event.target.value })} required/></label><button className="primary" disabled={busy}>เข้าสู่ระบบบัญชีเดิม</button></form><small>หากมีบัญชีเดิม ให้เข้าบัญชีเดิมแล้วกดเชื่อม LINE เพื่อเก็บประวัติไว้ในบัญชีเดียวกัน</small></details><a className="demo-entry" href={classHome(window.location.pathname)+"?demo=1"}>เข้าโหมดทดลอง</a></section></main>;
 }
 
 function Dashboard({ sessions, paymentOptions, openSession, errors }) {
@@ -292,7 +301,7 @@ function Classes({ sessions, session, selectedId, setSelectedId, profiles, venue
     catch { window.prompt("คัดลอกลิงก์ลงชื่อ", url.href); }
   }
   const action = <div className="class-page-actions">{sessions.length > 0 && <SessionContext sessions={sessions} value={session?.id || selectedId} onChange={setSelectedId}/>} {user.role === "admin" && <button className="primary small" onClick={() => setShowCreate(true)}><Plus/> สร้างคลาส</button>}</div>;
-  return <section className="page compact-page"><PageTitle title="คลาสและเนื้อหาที่เรียน" subtitle="เลือกคลาส แล้วกดการ์ดเพื่อดูรายละเอียดและให้คะแนน" action={action}/>{session ? <>{user.role === "admin" && session.status === "open" && <button onClick={copySignup}>คัดลอกลิงก์ลงชื่อ</button>}{user.role === "student" && <StudentSignup session={session} user={user} onDone={reload}/>}<div className="lesson-toolbar"><div><strong>เนื้อหาในคลาสนี้</strong><span>{session.lessons?.length || 0} หัวข้อ</span></div>{isStaff && <button className="small" onClick={()=>setShowHomework(true)}>การบ้าน</button>}{isStaff && <button className="primary small" onClick={() => setShowLesson(true)}><Plus/> เพิ่มหัวข้อเรียน</button>}</div><div className="lesson-grid">{(session.lessons || []).map((lesson) => <LessonCard key={lesson.id} lesson={lesson} students={session.registrations.filter((entry) => entry.status === "registered" && entry.attendance === "present")} editable={isStaff} onSave={(kpis) => mutate(() => repository.saveLessonScores(session.id, lesson.id, kpis), "บันทึกคะแนนแล้ว")}/>)}{!session.lessons?.length && <div className="empty-state lesson-empty">ยังไม่มีหัวข้อเรียนในคลาสนี้</div>}</div></> : <div className="empty-state">ยังไม่มีคลาส</div>}{showCreate && <CreateSessionModal onSessionExpired={onSessionExpired} venues={venues} teachers={profiles.filter((profile) => (profile.roles||[profile.role]).includes("teacher"))} onClose={() => setShowCreate(false)} onCreateVenue={async (name) => { const created = await repository.createVenue({ name }); await reload(); return created; }} onCreated={async (value) => { const created = await repository.createSession(value); setShowCreate(false); await reload(); setSelectedId(created.id); notify(created.teacherAssignmentFailed ? "เปิดคลาสแล้ว แต่บันทึกผู้สอนไม่สำเร็จ" : "สร้างคลาสและเปิดลงชื่อแล้ว"); }}/>} {showLesson && session && <LessonModal onClose={() => setShowLesson(false)} onSave={(value) => mutate(async () => { await repository.addLesson(session.id, value); setShowLesson(false); }, "เพิ่มหัวข้อเรียนแล้ว")}/>}</section>;
+  return <section className="page compact-page"><PageTitle title="คลาสและเนื้อหาที่เรียน" subtitle="เลือกคลาส แล้วกดการ์ดเพื่อดูรายละเอียดและให้คะแนน" action={action}/>{session ? <>{!isDemo && user.role === "admin" && session.status === "open" && <button onClick={copySignup}>คัดลอกลิงก์ลงชื่อ</button>}{user.role === "student" && <StudentSignup session={session} user={user} onDone={reload}/>}<div className="lesson-toolbar"><div><strong>เนื้อหาในคลาสนี้</strong><span>{session.lessons?.length || 0} หัวข้อ</span></div>{isStaff && <button className="small" onClick={()=>setShowHomework(true)}>การบ้าน</button>}{isStaff && <button className="primary small" onClick={() => setShowLesson(true)}><Plus/> เพิ่มหัวข้อเรียน</button>}</div><div className="lesson-grid">{(session.lessons || []).map((lesson) => <LessonCard key={lesson.id} lesson={lesson} students={session.registrations.filter((entry) => entry.status === "registered" && entry.attendance === "present")} editable={isStaff} onSave={(kpis) => mutate(() => repository.saveLessonScores(session.id, lesson.id, kpis), "บันทึกคะแนนแล้ว")}/>)}{!session.lessons?.length && <div className="empty-state lesson-empty">ยังไม่มีหัวข้อเรียนในคลาสนี้</div>}</div></> : <div className="empty-state">ยังไม่มีคลาส</div>}{showCreate && <CreateSessionModal onSessionExpired={onSessionExpired} venues={venues} teachers={profiles.filter((profile) => (profile.roles||[profile.role]).includes("teacher"))} onClose={() => setShowCreate(false)} onCreateVenue={async (name) => { const created = await repository.createVenue({ name }); await reload(); return created; }} onCreated={async (value) => { const created = await repository.createSession(value); setShowCreate(false); await reload(); setSelectedId(created.id); notify(created.teacherAssignmentFailed ? "เปิดคลาสแล้ว แต่บันทึกผู้สอนไม่สำเร็จ" : "สร้างคลาสและเปิดลงชื่อแล้ว"); }}/>} {showLesson && session && <LessonModal onClose={() => setShowLesson(false)} onSave={(value) => mutate(async () => { await repository.addLesson(session.id, value); setShowLesson(false); }, "เพิ่มหัวข้อเรียนแล้ว")}/>}</section>;
 }
 
 function LessonCard({ lesson, students, editable, onSave }) {

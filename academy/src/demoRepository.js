@@ -1,4 +1,3 @@
-import {defaultPaymentChannel} from "./paymentChannel.js";
 import { demoInvoices, demoProducts, demoProfiles, demoSessions, demoVenues } from "./demoData.js";
 
 const clone = (value) => structuredClone(value);
@@ -11,7 +10,15 @@ export function createDemoRepository() {
   let venues = clone(demoVenues);
   let feedback=[]; let fund=[];
 
-  let demoPaymentChannel={...defaultPaymentChannel};
+  let demoPaymentChannel={bank_name:"ธนาคารจำลอง",account_number:"0000000000",account_name:"บัญชีทดลอง ห้ามโอน",qr_image:null};
+  let reviews = [];
+  function queueReview(items) {
+    const amount = items.reduce((sum,item)=>sum+item.totalSatang,0);
+    reviews.push({id:crypto.randomUUID(), invoiceIds:items.map(item=>item.id),
+      payer:{display_name:demoProfiles.find(p=>p.id==="student-1").displayName},
+      amount_satang:amount, ocr_amount_satang:amount});
+  }
+  for(const item of invoices.filter(item=>item.status==="slip_pending")) queueReview([item]);
   return {
     async getStudentDetails(id){return {age:25,gender:"ไม่ระบุ",full_name:"ข้อมูลตัวอย่าง"};},
     async listFeedback(){return clone(feedback);},
@@ -20,8 +27,14 @@ export function createDemoRepository() {
     async updateStudentSkill(id,skill){const row=profiles.find((p)=>p.id===id);if(row)row.skillLevel=skill;},
     async listFundEntries(){return clone(fund);},
     async recordFundMovement(kind,amount,description){fund.unshift({id:crypto.randomUUID(),kind,amount_satang:kind==='withdrawal'?-amount:amount,description,created_at:new Date().toISOString()});},
-    async listPaymentReviews(){return [];},
-    async reviewPayment(){},
+    async listPaymentReviews(){return clone(reviews);},
+    async reviewPayment(id,approved){
+      const review = reviews.find(row=>row.id===id);
+      if(!review) throw new Error("ตรวจรายการนี้แล้ว");
+      invoices = invoices.map(item=>review.invoiceIds.includes(item.id)
+        ? {...item,status:approved?"paid":"unpaid",paidAt:approved?new Date().toISOString():null} : item);
+      reviews = reviews.filter(row=>row.id!==id);
+    },
     mode: "demo",
     async getCurrentUser(role = "admin") {
       return clone(profiles.find((profile) => profile.role === role) || profiles[0]);
@@ -50,12 +63,12 @@ export function createDemoRepository() {
       if (!session || session.date !== currentDate || ["finalized", "cancelled"].includes(session.status)) throw new Error("แก้ค่าใช้จ่ายได้เฉพาะคลาสปัจจุบันก่อนสรุปยอด");
       sessions = sessions.map((entry) => entry.id === sessionId ? { ...entry, serviceFeeSatang: input.serviceFeeSatang, courtCostSatang: input.courtCostSatang } : entry);
     },
-    async register(sessionId, student) {
+    async register(sessionId, student, arrivalTime = null) {
       sessions = sessions.map((session) => session.id !== sessionId ? session : {
         ...session,
         registrations: session.registrations.some((entry) => entry.studentId === student.id)
-          ? session.registrations.map((entry) => entry.studentId === student.id ? { ...entry, status: "registered" } : entry)
-          : [...session.registrations, { studentId: student.id, name: student.displayName, status: "registered", attendance: null, source: "student" }],
+          ? session.registrations.map((entry) => entry.studentId === student.id ? { ...entry, status: "registered", arrivalTime } : entry)
+          : [...session.registrations, { studentId: student.id, name: student.displayName, status: "registered", attendance: null, source: "student", arrivalTime }],
       });
     },
     async cancelRegistration(sessionId, studentId) {
@@ -115,6 +128,9 @@ export function createDemoRepository() {
       sessions = sessions.map((entry) => entry.id === sessionId ? { ...entry, status: "finalized" } : entry);
     },
     async submitPayment(invoiceIds) {
+      const items = invoices.filter(row=>invoiceIds.includes(row.id) && row.status==="unpaid");
+      if (!items.length || items.length!==invoiceIds.length) throw new Error("กรุณาเลือกยอดที่ยังไม่ได้ส่ง");
+      queueReview(items);
       invoices = invoices.map((invoice) => invoiceIds.includes(invoice.id) ? { ...invoice, status: "slip_pending" } : invoice);
     },
     async markInvoicePaid(invoiceId) {

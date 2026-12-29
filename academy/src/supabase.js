@@ -1,3 +1,4 @@
+import { demo } from "./demoMode.js";
 import { getAcademyLineTokens } from "./lineLoginFlow.js";
 import { clearAcademyLogin } from "./lineEntry.js";
 import { createClient } from "@supabase/supabase-js";
@@ -6,7 +7,7 @@ const url = import.meta.env.VITE_ACADEMY_SUPABASE_URL;
 const publishableKey = import.meta.env.VITE_ACADEMY_SUPABASE_PUBLISHABLE_KEY;
 
 export const isAcademySupabaseConfigured = Boolean(url && publishableKey);
-export const academySupabase = isAcademySupabaseConfigured
+export const academySupabase = !demo.enabled && isAcademySupabaseConfigured
   ? createClient(url, publishableKey, {
       auth: { storageKey: "headshot-academy-auth", persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     })

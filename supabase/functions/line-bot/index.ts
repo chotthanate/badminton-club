@@ -10,7 +10,7 @@ import { loadPaymentBalances } from "../_shared/paymentRead.js";
 import { registrationProfile, registrationSnapshot, signupCancellationBlockReason } from "../_shared/liffProfile.js";
 import { buildArrivalTimeOptionsForEvent, normalizeArrivalTimeForEvent, sessionBoundsForEvent } from "../_shared/eventSchedule.js";
 
-import { academyRoute, serviceMenu } from "../_shared/academyRouting.js";
+import { academyDemoCard, academyRoute, serviceMenu } from "../_shared/academyRouting.js";
 
 const defaultPaymentRecipientNames = ["ณฐกฤต อินนะใจ", "NATHAKRIT INN", "NATHAKRIT INNAJAI"];
 
@@ -244,6 +244,11 @@ async function receiveLineWebhook(request: Request, rawBody: string) {
     if (!groupId && event.source?.type === "user" && event.type === "message" && ["เมนู","เริ่มต้น"].includes(String(event.message?.text || "").trim())) {
       const menu=serviceMenu(Deno.env.get("LINE_LIFF_ID"));
       if(menu)await replyLineMessages(event.replyToken,[menu],lineToken);
+      continue;
+    }
+    const demoCard = academyDemoCard(event);
+    if (demoCard) {
+      await replyLineMessages(event.replyToken, [demoCard], lineToken);
       continue;
     }
     const academyGroups = (Deno.env.get("ACADEMY_LINE_GROUP_IDS") || "").split(",").map((id) => id.trim()).filter(Boolean);
